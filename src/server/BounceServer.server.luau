@@ -22,6 +22,13 @@ local REMOTES_FOLDER_NAME = "BounceRemotes"
 local BED_MODEL_NAME = "BounceBed"
 local DATASTORE_NAME = "BOING_BounceToSpace_v2"
 
+export type PetInstance = {
+	Uid: string,
+	PetId: string,
+	Evolve: number,
+	Enchant: string?,
+}
+
 export type PlayerSaveData = {
 	BestHeight: number,
 	Coins: number,
@@ -33,9 +40,8 @@ export type PlayerSaveData = {
 	EquippedShoe: string,
 	OwnedWings: { [string]: boolean },
 	EquippedWing: string,
-	OwnedPets: { [string]: number },
-	PetEvolves: { [string]: number },
-	EquippedPet: string,
+	PetInventory: { PetInstance },
+	EquippedPetUids: { string },
 	UnlockedEndings: { [string]: boolean },
 	LoginStreak: number,
 	DailyLoginClaimedDay: number,
@@ -47,11 +53,58 @@ export type PlayerSaveData = {
 	CareerClaimed: { [string]: boolean },
 	HasDoubleCoins: boolean,
 	HasVIP: boolean,
+	HasExtraPetSlots: boolean,
+	HasLuckyPass: boolean,
+	HasSuperLuckyPass: boolean,
+	LuckPotionMult: number,
+	LuckPotionEndsAt: number,
+	GachaPity: number,
+	GachaTickets: number,
+	FreeGachaNextTime: number,
+	RedeemedCodes: { [string]: boolean },
+	DiscoveredPets: { [string]: boolean },
+	LastDailyWheelDay: number,
+	WheelSpins: number,
+	SeasonXP: number,
+	HasSeasonPremium: boolean,
+	ClaimedSeasonFree: { [string]: boolean },
+	ClaimedSeasonPrem: { [string]: boolean },
+	HasTripleHatch: boolean,
+	HasAutoHatch: boolean,
+	HasVipArena: boolean,
+	OwnedTrails: { [string]: boolean },
+	EquippedTrail: string,
+	TutorialCompleted: boolean,
 }
 
 local playerProfiles: { [Player]: PlayerSaveData } = {}
+local playerFriendCounts: { [Player]: number } = {}
+local playerSessionStart: { [Player]: number } = {}
+local playerPlaytimeBonusSec: { [Player]: number } = {}
+local playerClaimedPlaytime: { [Player]: { [string]: boolean } } = {}
 local lastFinishTime: { [Player]: number } = {}
 local activeAfkTrainer: { [Player]: string } = {}
+local activeServerEvent: BounceConfig.ServerEventDef? = nil
+local serverEventEndsAt = 0
+local nextServerEventAt = os.time() + 240 -- First Server Event fires 4 min after server boot, then every 12m!
+local serverEventCycleIdx = 0
+local globalHeightStore: OrderedDataStore? = nil
+pcall(function()
+	globalHeightStore = DataStoreService:GetOrderedDataStore("BOING_GlobalBestHeight_v1")
+end)
+local globalBoardCache: { { Name: string, Height: number } } = {}
+local retentionEventRemote: RemoteEvent? = nil
+local merchantActive = false
+local merchantEndsAt = 0
+local merchantNextAt = os.time() + 180
+local merchantOfferIds: { string } = {}
+local merchantBoughtByPlayer: { [Player]: { [string]: number } } = {}
+local tournamentActive = false
+local tournamentEndsAt = 0
+local tournamentNextAt = os.time() + 150
+local tournamentScores: { [Player]: number } = {}
+local triggerMerchantNowFn: (() -> ())? = nil
+local triggerTournamentNowFn: (() -> ())? = nil
 local dataStore: DataStore? = nil
 local dataStoreWarned = false
 
@@ -88,9 +141,8 @@ local function createDefaultProfile(): PlayerSaveData
 			TanpaSayap = true,
 		},
 		EquippedWing = "TanpaSayap",
-		OwnedPets = {},
-		PetEvolves = {},
-		EquippedPet = "",
+		PetInventory = {},
+		EquippedPetUids = {},
 		UnlockedEndings = {},
 		LoginStreak = 0,
 		DailyLoginClaimedDay = 0,
@@ -102,7 +154,146 @@ local function createDefaultProfile(): PlayerSaveData
 		CareerClaimed = {},
 		HasDoubleCoins = false,
 		HasVIP = false,
+		HasExtraPetSlots = false,
+		HasLuckyPass = false,
+		HasSuperLuckyPass = false,
+		LuckPotionMult = 1.0,
+		LuckPotionEndsAt = 0,
+		GachaPity = 0,
+		GachaTickets = 1,
+		FreeGachaNextTime = 0,
+		RedeemedCodes = {},
+		DiscoveredPets = {},
+		LastDailyWheelDay = 0,
+		WheelSpins = 1,
+		SeasonXP = 0,
+		HasSeasonPremium = false,
+		ClaimedSeasonFree = {},
+		ClaimedSeasonPrem = {},
+		HasTripleHatch = false,
+		HasAutoHatch = false,
+		HasVipArena = false,
+		OwnedTrails = { Trail_None = true },
+		EquippedTrail = "Trail_None",
+		TutorialCompleted = false,
 	}
+end
+
+local petUidCounter = 0
+local function nextPetUid(): string
+	petUidCounter += 1
+	return string.format("pet_%d_%d", os.time(), petUidCounter)
+end
+
+local function computeIndexBonuses(profile: PlayerSaveData): (number, number, number, number, number, number)
+	local discovered = 0
+	local total = #BounceConfig.BED_TIERS + #BounceConfig.SHOE_TIERS + #BounceConfig.WING_TIERS + #BounceConfig.PETS
+	for _, b in ipairs(BounceConfig.BED_TIERS) do
+		if profile.OwnedBeds[b.Id] then
+			discovered += 1
+		end
+	end
+	for _, s in ipairs(BounceConfig.SHOE_TIERS) do
+		if profile.OwnedShoes[s.Id] then
+			discovered += 1
+		end
+	end
+	for _, w in ipairs(BounceConfig.WING_TIERS) do
+		if profile.OwnedWings[w.Id] then
+			discovered += 1
+		end
+	end
+	for _, p in ipairs(BounceConfig.PETS) do
+		if profile.DiscoveredPets[p.Id] then
+			discovered += 1
+		end
+	end
+	local pct = if total > 0 then (discovered / total) * 100 else 0
+	local coinBonus, powerBonus, luckBonus, extraSlot = 0, 0, 0, 0
+	for _, ms in ipairs(BounceConfig.INDEX_MILESTONES) do
+		if pct >= ms.Percent then
+			coinBonus += ms.CoinBonus
+			powerBonus += ms.PowerBonus
+			luckBonus += ms.LuckBonus
+			extraSlot += ms.ExtraPetSlot
+		end
+	end
+	return discovered, total, coinBonus, powerBonus, luckBonus, extraSlot
+end
+
+local function getMaxPetSlots(profile: PlayerSaveData): number
+	local _, _, _, _, _, indexExtraSlot = computeIndexBonuses(profile)
+	return BounceConfig.BASE_PET_SLOTS
+		+ (if profile.HasExtraPetSlots then BounceConfig.EXTRA_PET_SLOTS_BONUS else 0)
+		+ indexExtraSlot
+end
+
+local function getPlayerLuckMultiplier(profile: PlayerSaveData): number
+	local activePot = if os.time() < profile.LuckPotionEndsAt then profile.LuckPotionMult else 1.0
+	local _, _, _, _, indexLuckBonus = computeIndexBonuses(profile)
+	local trailLuck = BounceConfig.GetTrailTier(profile.EquippedTrail).LuckBonus
+	local enchantLuck = 0
+	local byUid: { [string]: PetInstance } = {}
+	for _, inst in ipairs(profile.PetInventory) do
+		byUid[inst.Uid] = inst
+	end
+	for _, uid in ipairs(profile.EquippedPetUids) do
+		local inst = byUid[uid]
+		local ench = if inst then BounceConfig.GetPetEnchant(inst.Enchant) else nil
+		if ench then
+			enchantLuck += ench.LuckBonus
+		end
+	end
+	local evLuck = if activeServerEvent and os.time() < serverEventEndsAt then activeServerEvent.LuckMult else 1.0
+	local friendBonusLuck = 0
+	for plr, prof in pairs(playerProfiles) do
+		if prof == profile then
+			local fc = math.min(playerFriendCounts[plr] or 0, BounceConfig.FRIEND_BOOST_MAX_FRIENDS)
+			friendBonusLuck = fc * BounceConfig.FRIEND_BOOST_LUCK_PER_FRIEND
+			break
+		end
+	end
+	return (BounceConfig.ComputeTotalLuckMultiplier(
+		profile.HasLuckyPass,
+		profile.HasSuperLuckyPass,
+		profile.HasVIP,
+		profile.Rebirths,
+		activePot
+	) + indexLuckBonus + trailLuck + enchantLuck + friendBonusLuck) * evLuck
+end
+
+local function broadcastGlobalFlex(playerName: string, headline: string, col: Color3): ()
+	if retentionEventRemote then
+		retentionEventRemote:FireAllClients("GlobalFlex", {
+			PlayerName = playerName,
+			Text = headline,
+			Color = col,
+		})
+	end
+end
+
+local function getEquippedPetBonuses(profile: PlayerSaveData): (number, number)
+	local byUid: { [string]: PetInstance } = {}
+	for _, inst in ipairs(profile.PetInventory) do
+		byUid[inst.Uid] = inst
+	end
+	local powerBonus = 0
+	local coinBonus = 0
+	for _, uid in ipairs(profile.EquippedPetUids) do
+		local inst = byUid[uid]
+		if inst then
+			local def = BounceConfig.GetPetDef(inst.PetId)
+			if def then
+				local evMult = BounceConfig.GetPetEvolveMultiplier(inst.Evolve)
+				local ench = BounceConfig.GetPetEnchant(inst.Enchant)
+				local ePow = if ench then ench.PowerBonus else 0
+				local eCoin = if ench then ench.CoinBonus else 0
+				powerBonus += math.max(0, def.PowerMult * evMult * (1 + ePow) - 1.0)
+				coinBonus += math.max(0, def.CoinMult * evMult * (1 + eCoin) - 1.0)
+			end
+		end
+	end
+	return 1.0 + powerBonus, 1.0 + coinBonus
 end
 
 local function ensureRemotes(): (
@@ -111,6 +302,7 @@ local function ensureRemotes(): (
 	RemoteEvent,
 	RemoteEvent,
 	RemoteEvent,
+	RemoteFunction,
 	RemoteFunction,
 	RemoteFunction,
 	RemoteFunction,
@@ -163,7 +355,7 @@ local function ensureRemotes(): (
 		local targetFolder: Folder? = nil
 		if string.sub(modelName, 1, 4) == "Bed_" then
 			targetFolder = assetFolders["BedModels"]
-		elseif string.sub(modelName, 1, 5) == "Prop_" or string.sub(modelName, 1, 5) == "Shoe_" or string.sub(modelName, 1, 5) == "Wing_" then
+		elseif string.sub(modelName, 1, 5) == "Prop_" or string.sub(modelName, 1, 5) == "Shoe_" or string.sub(modelName, 1, 5) == "Wing_" or string.sub(modelName, 1, 4) == "Egg_" or string.sub(modelName, 1, 4) == "Pet_" then
 			targetFolder = assetFolders["PropModels"]
 		elseif string.sub(modelName, 1, 4) == "Env_" or string.sub(modelName, 1, 5) == "Shop_" then
 			targetFolder = assetFolders["EnvModels"]
@@ -297,7 +489,8 @@ local function ensureRemotes(): (
 		getOrCreateFunction("RequestMonetization"),
 		getOrCreateFunction("HatchEgg"),
 		getOrCreateFunction("EquipPet"),
-		getOrCreateFunction("EvolvePet")
+		getOrCreateFunction("EvolvePet"),
+		getOrCreateFunction("GachaSpin")
 end
 
 local function ensureBaseplate(): ()
@@ -311,7 +504,21 @@ local function ensureBaseplate(): ()
 		clouds.Parent = terrain
 	end
 
-	if Workspace:FindFirstChild("Baseplate") then
+	local existingBaseplate = Workspace:FindFirstChild("Baseplate")
+	if existingBaseplate and existingBaseplate:IsA("BasePart") then
+		-- Replace Studio's ugly default grey checkerboard Baseplate with lush green meadow!
+		for _, child in ipairs(existingBaseplate:GetChildren()) do
+			if child:IsA("Texture") or child:IsA("Decal") then
+				child:Destroy()
+			end
+		end
+		existingBaseplate.Size = Vector3.new(2048, 4, 2048)
+		existingBaseplate.Position = Vector3.new(0, -4, 0)
+		existingBaseplate.Anchored = true
+		existingBaseplate.Material = Enum.Material.Grass
+		existingBaseplate.Color = Color3.fromRGB(78, 154, 80)
+		existingBaseplate.TopSurface = Enum.SurfaceType.Smooth
+		existingBaseplate.BottomSurface = Enum.SurfaceType.Smooth
 		return
 	end
 
@@ -322,7 +529,7 @@ local function ensureBaseplate(): ()
 	baseplate.Position = Vector3.new(0, -4, 0)
 	baseplate.Anchored = true
 	baseplate.Material = Enum.Material.Grass
-	baseplate.Color = Color3.fromRGB(82, 162, 86)
+	baseplate.Color = Color3.fromRGB(78, 154, 80)
 	baseplate.TopSurface = Enum.SurfaceType.Smooth
 	baseplate.BottomSurface = Enum.SurfaceType.Smooth
 	baseplate.Parent = Workspace
@@ -686,21 +893,24 @@ local function ensureBounceBed(): Model
 	-- Rich 3D Scarlet-Skips-style Park Terrain enclosing the ENTIRE Bounce Arena 360 degrees!
 	local terrain = Workspace.Terrain
 	if terrain then
-		for i = 1, 14 do
-			local ang = (i - 1) * (math.pi * 2 / 14)
-			local hx = center.X + math.cos(ang) * 76
-			local hz = center.Z + math.sin(ang) * 76
-			terrain:FillBall(Vector3.new(hx, -8 + (i % 3) * 4, hz), 36 + (i % 2) * 8, Enum.Material.Grass)
+		for i = 1, 16 do
+			local ang = (i - 1) * (math.pi * 2 / 16)
+			local hx = center.X + math.cos(ang) * 102
+			local hz = center.Z + math.sin(ang) * 102
+			terrain:FillBall(Vector3.new(hx, 0 + (i % 3) * 5, hz), 46 + (i % 2) * 8, Enum.Material.Grass)
+			if i % 2 == 0 then
+				local mx = center.X + math.cos(ang) * 174
+				local mz = center.Z + math.sin(ang) * 174
+				terrain:FillBall(Vector3.new(mx, 22, mz), 70, Enum.Material.Rock)
+				terrain:FillBall(Vector3.new(mx, 68, mz), 34, Enum.Material.Snow)
+			end
 		end
-		-- Distant 3D mountain peaks behind the neighborhood
-		terrain:FillBall(Vector3.new(-95, 18, -145), 68, Enum.Material.Rock)
-		terrain:FillBall(Vector3.new(-95, 62, -145), 34, Enum.Material.Snow)
-		terrain:FillBall(Vector3.new(105, 22, -155), 74, Enum.Material.Rock)
-		terrain:FillBall(Vector3.new(105, 68, -155), 36, Enum.Material.Snow)
 		-- Worn dirt patch right around the Bounce Arena
 		terrain:FillCylinder(CFrame.new(center.X, -3.2, center.Z), 1.4, 34, Enum.Material.Ground)
-		-- Carve clean Air above the entire 66x66 Bounce Arena so terrain grass NEVER pokes inside the fence!
-		terrain:FillBlock(CFrame.new(center.X, 10, center.Z), Vector3.new(66, 24, 66), Enum.Material.Air)
+		-- Carve clean Air deep below floor (-8 studs!) across the Bounce Arena & 2 Townhouse pads so grass NEVER clips!
+		terrain:FillBlock(CFrame.new(center.X, 10, center.Z), Vector3.new(70, 36, 70), Enum.Material.Air)
+		terrain:FillBlock(CFrame.new(center.X - 32, 10, center.Z - 38), Vector3.new(28, 36, 28), Enum.Material.Air)
+		terrain:FillBlock(CFrame.new(center.X + 32, 10, center.Z - 38), Vector3.new(28, 36, 28), Enum.Material.Air)
 	end
 
 	-- Old blocky procedural trees/townhouse are skipped when Blender 3D EnvModels are loaded!
@@ -1276,15 +1486,30 @@ local function ensureBounceBed(): Model
 			st.Parent = lbl
 		end
 
-		-- Portal in Lobby -> Bounce Arena! (Grand spacious boulevard straight ahead at Z - 54!)
+		-- Portal 1 in Lobby -> Normal Bounce Arena (North-Left of twin portals!)
 		makePortalArch(
 			"PortalToArena",
 			"🚀 KE ARENA LONCAT!",
-			Vector3.new(lobbyCenter.X, -0.8, lobbyCenter.Z - 54),
+			Vector3.new(lobbyCenter.X - 11, -0.8, lobbyCenter.Z - 54),
 			lobbyCenter,
 			Vector3.new(center.X, 3.5, center.Z + 14),
 			Color3.fromRGB(56, 217, 108)
 		)
+
+		-- Portal 2 in Lobby -> 💎 VIP COSMIC ARENA (ROBUX R$ 299 • KOIN x3 • POWER x1.5!)
+		local vipCenter = BounceConfig.VIP_ARENA_CENTER
+		makePortalArch(
+			"PortalToVipArena",
+			"💎 ARENA VIP (R$ 299 • KOIN x3!)",
+			Vector3.new(lobbyCenter.X + 11, -0.8, lobbyCenter.Z - 54),
+			lobbyCenter,
+			Vector3.new(vipCenter.X, 3.5, vipCenter.Z + 15),
+			Color3.fromRGB(255, 188, 42)
+		)
+		local vipPortalPad = portalsFolder:FindFirstChild("PortalToVipArena")
+		if vipPortalPad then
+			vipPortalPad:SetAttribute("RequireVipArena", true)
+		end
 
 		-- Portal in Bounce Arena -> Back to Lobby Plaza! (Centered symmetrically right in front of the Bedroom!)
 		makePortalArch(
@@ -1292,6 +1517,649 @@ local function ensureBounceBed(): Model
 			"🏠 KEMBALI KE LOBBY",
 			Vector3.new(center.X, -2.0, center.Z + 25),
 			center,
+			Vector3.new(lobbyCenter.X, 3.5, lobbyCenter.Z + 6),
+			Color3.fromRGB(77, 166, 255)
+		)
+
+		-- =====================================================================
+		-- 👑 DEDICATED 2ND ARENA: VIP SULTAN SKY PENTHOUSE PALACE (-700, 0, 0)!
+		--    Exclusive Robux Arena with KOIN x3 • POWER x1.5 • SEASON XP x2!
+		-- =====================================================================
+		local vipWorld = Instance.new("Folder")
+		vipWorld.Name = "VipArenaWorld"
+		vipWorld.Parent = lobby
+
+		-- 1) Multi-Tier Floating Royal Marble & Obsidian Sky Island
+		local vipOuterDeck = Instance.new("Part")
+		vipOuterDeck.Name = "VipArenaFloor"
+		vipOuterDeck.Shape = Enum.PartType.Cylinder
+		vipOuterDeck.Size = Vector3.new(2.8, 86, 86)
+		vipOuterDeck.CFrame = CFrame.new(vipCenter.X, -3.4, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		vipOuterDeck.Color = Color3.fromRGB(246, 242, 232)
+		vipOuterDeck.Material = Enum.Material.Marble
+		vipOuterDeck.Anchored = true
+		vipOuterDeck.Parent = vipWorld
+
+		local vipInnerDeck = Instance.new("Part")
+		vipInnerDeck.Name = "VipArenaInnerObsidian"
+		vipInnerDeck.Shape = Enum.PartType.Cylinder
+		vipInnerDeck.Size = Vector3.new(0.45, 58, 58)
+		vipInnerDeck.CFrame = CFrame.new(vipCenter.X, -1.95, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		vipInnerDeck.Color = Color3.fromRGB(26, 18, 56)
+		vipInnerDeck.Material = Enum.Material.Granite
+		vipInnerDeck.Anchored = true
+		vipInnerDeck.Parent = vipWorld
+
+		-- Concentric Glowing Gold & Cyan Royal Inlay Rings on the Palace Floor
+		for _, rSpec in ipairs({
+			{ Diam = 87.2, Y = -2.02, Col = Color3.fromRGB(255, 202, 56), Mat = Enum.Material.Neon },
+			{ Diam = 59.4, Y = -1.78, Col = Color3.fromRGB(255, 208, 72), Mat = Enum.Material.Neon },
+			{ Diam = 34.0, Y = -1.72, Col = Color3.fromRGB(82, 238, 255), Mat = Enum.Material.Neon },
+		}) do
+			local ring = Instance.new("Part")
+			ring.Name = "VipFloorGoldRing"
+			ring.Shape = Enum.PartType.Cylinder
+			ring.Size = Vector3.new(0.24, rSpec.Diam, rSpec.Diam)
+			ring.CFrame = CFrame.new(vipCenter.X, rSpec.Y, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+			ring.Color = rSpec.Col
+			ring.Material = rSpec.Mat
+			ring.Anchored = true
+			ring.CanCollide = false
+			ring.Parent = vipWorld
+		end
+
+		-- Floating Crystal Underside Foundation & Levitation Energy Rings beneath the Island!
+		for idx, uSpec in ipairs({
+			{ Y = -6.2, Diam = 62, H = 3.2, Col = Color3.fromRGB(48, 32, 92), Mat = Enum.Material.Marble },
+			{ Y = -10.5, Diam = 38, H = 5.4, Col = Color3.fromRGB(32, 20, 68), Mat = Enum.Material.Granite },
+			{ Y = -15.5, Diam = 16, H = 5.0, Col = Color3.fromRGB(255, 198, 52), Mat = Enum.Material.Neon },
+		}) do
+			local under = Instance.new("Part")
+			under.Name = "VipIslandUnder_" .. idx
+			under.Shape = Enum.PartType.Cylinder
+			under.Size = Vector3.new(uSpec.H, uSpec.Diam, uSpec.Diam)
+			under.CFrame = CFrame.new(vipCenter.X, uSpec.Y, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+			under.Color = uSpec.Col
+			under.Material = uSpec.Mat
+			under.Anchored = true
+			under.CanCollide = false
+			under.Parent = vipWorld
+		end
+
+		-- Royal Velvet Red-Carpet Runway from South Return Portal straight to the Sultan Bed!
+		makePart({
+			Name = "VipRedCarpet",
+			Size = Vector3.new(9.2, 0.22, 34),
+			CFrame = CFrame.new(vipCenter.X, -1.68, vipCenter.Z + 17),
+			Color = Color3.fromRGB(192, 26, 68),
+			Material = Enum.Material.Fabric,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		for _, sx in ipairs({ -4.85, 4.85 }) do
+			makePart({
+				Name = "VipCarpetGoldTrim",
+				Size = Vector3.new(0.45, 0.26, 34),
+				CFrame = CFrame.new(vipCenter.X + sx, -1.66, vipCenter.Z + 17),
+				Color = Color3.fromRGB(255, 206, 58),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+		end
+
+		-- 2) Full 360° Solid Enclosed Royal Palace Courtyard Walls + Seamless Tall Invisible Barrier!
+		--    Blocks ALL sightlines to empty void & prevents any player from walking/jumping out (zero gaps!).
+		local numWallSegs = 16
+		local wallRadius = 41.2
+		for pi = 0, numWallSegs - 1 do
+			local ang = (pi / numWallSegs) * math.pi * 2
+			local nextAng = ((pi + 1) / numWallSegs) * math.pi * 2
+			local px = vipCenter.X + math.sin(ang) * wallRadius
+			local pz = vipCenter.Z + math.cos(ang) * wallRadius
+			local nx = vipCenter.X + math.sin(nextAng) * wallRadius
+			local nz = vipCenter.Z + math.cos(nextAng) * wallRadius
+			local midX = (px + nx) * 0.5
+			local midZ = (pz + nz) * 0.5
+			local segLen = math.sqrt((nx - px) ^ 2 + (nz - pz) ^ 2) + 1.4
+			local segCF = CFrame.lookAt(Vector3.new(midX, 0, midZ), Vector3.new(nx, 0, nz))
+
+			-- Corner Royal Marble & Gold Buttress Pillar at every vertex (360° sealed!)
+			makePart({
+				Name = "VipWallButtress_" .. pi,
+				Size = Vector3.new(3.4, 24.0, 3.4),
+				CFrame = CFrame.new(px, 10.0, pz) * CFrame.Angles(0, ang, 0),
+				Color = Color3.fromRGB(246, 242, 232),
+				Material = Enum.Material.Marble,
+				Parent = vipWorld,
+			})
+			makePart({
+				Name = "VipWallButtressCap_" .. pi,
+				Size = Vector3.new(4.2, 1.3, 4.2),
+				CFrame = CFrame.new(px, 22.4, pz) * CFrame.Angles(0, ang, 0),
+				Color = Color3.fromRGB(255, 202, 54),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			local finOrb = Instance.new("Part")
+			finOrb.Name = "VipWallOrb_" .. pi
+			finOrb.Shape = Enum.PartType.Ball
+			finOrb.Size = Vector3.new(2.0, 2.0, 2.0)
+			finOrb.CFrame = CFrame.new(px, 24.2, pz)
+			finOrb.Color = if pi % 2 == 0 then Color3.fromRGB(255, 214, 62) else Color3.fromRGB(115, 245, 255)
+			finOrb.Material = Enum.Material.Neon
+			finOrb.Anchored = true
+			finOrb.CanCollide = false
+			finOrb.Parent = vipWorld
+
+			-- Solid Tall Opaque Royal Palace Enclosure Wall (22.5 studs tall — completely seals out the void!)
+			makePart({
+				Name = "VipPalaceWall_" .. pi,
+				Size = Vector3.new(2.4, 22.5, segLen),
+				CFrame = segCF * CFrame.new(0, 9.25, 0),
+				Color = Color3.fromRGB(30, 18, 66),
+				Material = Enum.Material.Marble,
+				Parent = vipWorld,
+			})
+			-- Lower White Marble Wainscoting Dado
+			makePart({
+				Name = "VipWallDado_" .. pi,
+				Size = Vector3.new(2.85, 4.4, segLen - 0.3),
+				CFrame = segCF * CFrame.new(0, 0.2, 0),
+				Color = Color3.fromRGB(244, 238, 226),
+				Material = Enum.Material.Marble,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			-- Upper Royal Gold Cornice Molding + Glowing Starlight Trim Band
+			makePart({
+				Name = "VipWallGoldCornice_" .. pi,
+				Size = Vector3.new(3.2, 1.25, segLen + 0.4),
+				CFrame = segCF * CFrame.new(0, 20.6, 0),
+				Color = Color3.fromRGB(255, 202, 54),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			makePart({
+				Name = "VipWallGlowStrip_" .. pi,
+				Size = Vector3.new(2.95, 0.42, segLen - 0.4),
+				CFrame = segCF * CFrame.new(0, 2.55, 0),
+				Color = Color3.fromRGB(255, 208, 62),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			-- Decorative Opaque Luminous Celestial Alcove Window Panel (looks like glowing stained-glass, NOT void!)
+			makePart({
+				Name = "VipWallStainedGlass_" .. pi,
+				Size = Vector3.new(2.75, 11.2, segLen * 0.48),
+				CFrame = segCF * CFrame.new(0, 11.4, 0),
+				Color = if pi % 2 == 0 then Color3.fromRGB(110, 56, 215) else Color3.fromRGB(64, 158, 235),
+				Material = Enum.Material.Neon,
+				Transparency = 0.32,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			-- Tall Invisible Collision Barrier right inside the Palace Wall (48 studs tall, NO ceiling!)
+			local invisWall = makePart({
+				Name = "VipInvisibleBarrier_" .. pi,
+				Size = Vector3.new(2.2, 48, segLen + 1.5),
+				CFrame = segCF * CFrame.new(0, 22.0, 0),
+				Color = Color3.fromRGB(255, 255, 255),
+				Material = Enum.Material.SmoothPlastic,
+				Transparency = 1,
+				CanCollide = true,
+				Parent = vipWorld,
+			})
+			invisWall.CastShadow = false
+		end
+
+		-- Wide Scenic Golden Cloud-Sea Floor & Surrounding Royal Cloud Ring underneath/around the Palace
+		-- (So even when bouncing 50m–200m high and looking down, you see a lush Cloud Kingdom instead of empty void!)
+		local cloudSea = Instance.new("Part")
+		cloudSea.Name = "VipCloudSeaHorizon"
+		cloudSea.Shape = Enum.PartType.Cylinder
+		cloudSea.Size = Vector3.new(2.5, 320, 320)
+		cloudSea.CFrame = CFrame.new(vipCenter.X, -14.0, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		cloudSea.Color = Color3.fromRGB(218, 212, 245)
+		cloudSea.Material = Enum.Material.SmoothPlastic
+		cloudSea.Anchored = true
+		cloudSea.CanCollide = false
+		cloudSea.Parent = vipWorld
+		for cl = 0, 15 do
+			local cAng = (cl / 16) * math.pi * 2
+			local cDist = 66 + (cl % 3) * 18
+			local cBall = Instance.new("Part")
+			cBall.Name = "VipOuterCloud_" .. cl
+			cBall.Shape = Enum.PartType.Ball
+			local cSz = 26 + (cl % 4) * 8
+			cBall.Size = Vector3.new(cSz * 1.4, cSz * 0.65, cSz * 1.4)
+			cBall.CFrame = CFrame.new(vipCenter.X + math.sin(cAng) * cDist, -10.5 + (cl % 3) * 2.5, vipCenter.Z + math.cos(cAng) * cDist)
+			cBall.Color = if cl % 2 == 0 then Color3.fromRGB(246, 240, 255) else Color3.fromRGB(255, 236, 210)
+			cBall.Material = Enum.Material.SmoothPlastic
+			cBall.Anchored = true
+			cBall.CanCollide = false
+			cBall.Parent = vipWorld
+		end
+
+		-- 8 Grand White-Marble & Gold Palace Columns with Flaming Celestial Braziers + Overhead Observatory Ribs!
+		for ci = 0, 7 do
+			local ang = math.rad(22.5 + ci * 45)
+			local cx = vipCenter.X + math.sin(ang) * 30.5
+			local cz = vipCenter.Z + math.cos(ang) * 30.5
+			-- Stepped Marble Pedestal
+			makePart({
+				Name = "VipColPedestal_" .. ci,
+				Size = Vector3.new(5.4, 2.2, 5.4),
+				CFrame = CFrame.new(cx, -0.9, cz),
+				Color = Color3.fromRGB(240, 236, 224),
+				Material = Enum.Material.Marble,
+				Parent = vipWorld,
+			})
+			makePart({
+				Name = "VipColGoldCollar_" .. ci,
+				Size = Vector3.new(5.8, 0.65, 5.8),
+				CFrame = CFrame.new(cx, 0.35, cz),
+				Color = Color3.fromRGB(255, 200, 52),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			-- Tall Fluted Marble Column Shaft
+			local colShaft = Instance.new("Part")
+			colShaft.Name = "VipColShaft_" .. ci
+			colShaft.Shape = Enum.PartType.Cylinder
+			colShaft.Size = Vector3.new(21.0, 3.6, 3.6)
+			colShaft.CFrame = CFrame.new(cx, 11.1, cz) * CFrame.Angles(0, 0, math.rad(90))
+			colShaft.Color = Color3.fromRGB(250, 248, 242)
+			colShaft.Material = Enum.Material.Marble
+			colShaft.Anchored = true
+			colShaft.Parent = vipWorld
+			-- Royal Gold Capital Crown
+			makePart({
+				Name = "VipColCap_" .. ci,
+				Size = Vector3.new(5.2, 1.4, 5.2),
+				CFrame = CFrame.new(cx, 22.1, cz),
+				Color = Color3.fromRGB(255, 202, 54),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			-- Floating Celestial Golden Flame Brazier Crystal atop every Column!
+			local brazier = Instance.new("Part")
+			brazier.Name = "VipBrazierCrystal_" .. ci
+			brazier.Size = Vector3.new(2.2, 3.8, 2.2)
+			brazier.CFrame = CFrame.new(cx, 25.2, cz) * CFrame.Angles(math.rad(14), ang, math.rad(14))
+			brazier.Color = if ci % 2 == 0 then Color3.fromRGB(255, 214, 62) else Color3.fromRGB(168, 92, 255)
+			brazier.Material = Enum.Material.Neon
+			brazier.Anchored = true
+			brazier.CanCollide = false
+			brazier.Parent = vipWorld
+			local bSpk = Instance.new("Sparkles")
+			bSpk.SparkleColor = Color3.fromRGB(255, 228, 92)
+			bSpk.Parent = brazier
+			if ci % 2 == 0 then
+				local bLight = Instance.new("PointLight")
+				bLight.Color = Color3.fromRGB(255, 224, 140)
+				bLight.Brightness = 1.6
+				bLight.Range = 36
+				bLight.Parent = brazier
+			end
+			-- Sweeping Royal Gold Observatory Arch Rib connecting Column -> Upper Skylight Ring!
+			local colTop = Vector3.new(cx, 22.4, cz)
+			local ringPt = Vector3.new(vipCenter.X + math.sin(ang) * 14.5, 29.5, vipCenter.Z + math.cos(ang) * 14.5)
+			local ribMid = (colTop + ringPt) * 0.5
+			local ribLen = (ringPt - colTop).Magnitude
+			makePart({
+				Name = "VipDomeRib_" .. ci,
+				Size = Vector3.new(1.15, 1.15, ribLen),
+				CFrame = CFrame.lookAt(ribMid, ringPt),
+				Color = Color3.fromRGB(255, 202, 56),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+		end
+
+		-- 3) Overhead Royal Golden Skylight Halo & Breakable Starlight Glass Dome (Atap Kristal Jebol!)
+		local skyRing = Instance.new("Part")
+		skyRing.Name = "VipSkylightRing"
+		skyRing.Shape = Enum.PartType.Cylinder
+		skyRing.Size = Vector3.new(1.3, 30.4, 30.4)
+		skyRing.CFrame = CFrame.new(vipCenter.X, 29.5, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		skyRing.Color = Color3.fromRGB(255, 208, 62)
+		skyRing.Material = Enum.Material.Neon
+		skyRing.Transparency = 0.25
+		skyRing.Anchored = true
+		skyRing.CanCollide = false
+		skyRing.Parent = vipWorld
+
+		local vipBreakRoof = Instance.new("Part")
+		vipBreakRoof.Name = "VipBreakableRoof"
+		vipBreakRoof.Shape = Enum.PartType.Cylinder
+		vipBreakRoof.Size = Vector3.new(0.45, 28.5, 28.5)
+		vipBreakRoof.CFrame = CFrame.new(vipCenter.X, 29.5, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		vipBreakRoof.Color = Color3.fromRGB(130, 232, 255)
+		vipBreakRoof.Material = Enum.Material.Glass
+		vipBreakRoof.Transparency = 0.35
+		vipBreakRoof.Anchored = true
+		vipBreakRoof.CanCollide = false
+		vipBreakRoof.Parent = vipWorld
+
+		-- 4) Majestic North Sultan Throne Arch & 3D Golden Palace Banner (Behind Bed, visible on Launch!)
+		local northZ = vipCenter.Z - 24
+		makePart({
+			Name = "VipThroneBackdropWall",
+			Size = Vector3.new(26, 16, 1.8),
+			CFrame = CFrame.new(vipCenter.X, 6.2, northZ),
+			Color = Color3.fromRGB(30, 18, 64),
+			Material = Enum.Material.Marble,
+			Parent = vipWorld,
+		})
+		makePart({
+			Name = "VipThroneGoldFrame",
+			Size = Vector3.new(27.6, 17.4, 1.2),
+			CFrame = CFrame.new(vipCenter.X, 6.2, northZ - 0.3),
+			Color = Color3.fromRGB(255, 202, 54),
+			Material = Enum.Material.Metal,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		-- Twin Glowing Starlight Waterfalls flanking the Throne Wall
+		for _, wx in ipairs({ -10.5, 10.5 }) do
+			local wf = makePart({
+				Name = "VipLightWaterfall",
+				Size = Vector3.new(3.2, 14.5, 0.5),
+				CFrame = CFrame.new(vipCenter.X + wx, 6.0, northZ + 0.9),
+				Color = Color3.fromRGB(82, 238, 255),
+				Material = Enum.Material.Neon,
+				Transparency = 0.25,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			local sp = Instance.new("Sparkles")
+			sp.SparkleColor = Color3.fromRGB(150, 250, 255)
+			sp.Parent = wf
+		end
+		-- Giant 3D Golden Crown Crest atop the North Palace Arch!
+		makePart({
+			Name = "VipCrownBase",
+			Size = Vector3.new(8.2, 1.6, 1.6),
+			CFrame = CFrame.new(vipCenter.X, 15.8, northZ + 0.4),
+			Color = Color3.fromRGB(255, 208, 48),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		for _, cSpec in ipairs({ { X = -3.0, H = 3.2 }, { X = 0, H = 4.6 }, { X = 3.0, H = 3.2 } }) do
+			makePart({
+				Name = "VipCrownSpike",
+				Size = Vector3.new(1.5, cSpec.H, 1.4),
+				CFrame = CFrame.new(vipCenter.X + cSpec.X, 16.5 + cSpec.H * 0.5, northZ + 0.4),
+				Color = Color3.fromRGB(255, 218, 68),
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+		end
+		-- Crisp 3D SurfaceGui Royal Sign directly embedded into the North Palace Arch (NO ugly floating box!)
+		local vipSignPanel = makePart({
+			Name = "VipPalaceSignPanel",
+			Size = Vector3.new(17.2, 6.4, 0.35),
+			CFrame = CFrame.new(vipCenter.X, 8.6, northZ + 1.05),
+			Color = Color3.fromRGB(22, 12, 50),
+			Material = Enum.Material.SmoothPlastic,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		local vipSurf = Instance.new("SurfaceGui")
+		vipSurf.Face = Enum.NormalId.Back
+		vipSurf.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		vipSurf.PixelsPerStud = 36
+		vipSurf.LightInfluence = 0
+		vipSurf.Parent = vipSignPanel
+		local vipSignBg = Instance.new("Frame")
+		vipSignBg.Size = UDim2.fromScale(1, 1)
+		vipSignBg.BackgroundColor3 = Color3.fromRGB(24, 14, 54)
+		vipSignBg.BorderSizePixel = 0
+		vipSignBg.Parent = vipSurf
+		local vsCorner = Instance.new("UICorner")
+		vsCorner.CornerRadius = UDim.new(0.12, 0)
+		vsCorner.Parent = vipSignBg
+		local vsStroke = Instance.new("UIStroke")
+		vsStroke.Color = Color3.fromRGB(255, 208, 56)
+		vsStroke.Thickness = 6
+		vsStroke.Parent = vipSignBg
+		local vipSignTitle = Instance.new("TextLabel")
+		vipSignTitle.BackgroundTransparency = 1
+		vipSignTitle.Position = UDim2.fromScale(0.04, 0.08)
+		vipSignTitle.Size = UDim2.fromScale(0.92, 0.48)
+		vipSignTitle.Font = Enum.Font.GothamBlack
+		vipSignTitle.Text = "👑 VIP SULTAN PALACE 👑"
+		vipSignTitle.TextColor3 = Color3.fromRGB(255, 224, 72)
+		vipSignTitle.TextScaled = true
+		vipSignTitle.Parent = vipSignBg
+		local vipSignSub = Instance.new("TextLabel")
+		vipSignSub.BackgroundTransparency = 1
+		vipSignSub.Position = UDim2.fromScale(0.04, 0.58)
+		vipSignSub.Size = UDim2.fromScale(0.92, 0.34)
+		vipSignSub.Font = Enum.Font.GothamBold
+		vipSignSub.Text = "💰 KOIN x3  •  ⚡ POWER x1.5  •  🔥 SEASON XP x2!"
+		vipSignSub.TextColor3 = Color3.fromRGB(130, 248, 255)
+		vipSignSub.TextScaled = true
+		vipSignSub.Parent = vipSignBg
+
+		-- 5) Luxury Side Wing Props (West: Sultan Gold Vault & Crystal Fountain | East: Velvet Penthouse Lounge & Galaxy Globe!)
+		-- West Wing: Stacked Gleaming Gold Bullion & Giant Diamond Pedestal
+		local westPos = Vector3.new(vipCenter.X - 20, -1.6, vipCenter.Z - 4)
+		makePart({
+			Name = "VipVaultPedestal",
+			Size = Vector3.new(9.5, 1.4, 9.5),
+			CFrame = CFrame.new(westPos.X, -1.1, westPos.Z),
+			Color = Color3.fromRGB(242, 236, 224),
+			Material = Enum.Material.Marble,
+			Parent = vipWorld,
+		})
+		for row = 0, 2 do
+			for col = 0, 2 - row do
+				makePart({
+					Name = "VipGoldBar_" .. row .. "_" .. col,
+					Size = Vector3.new(2.2, 1.0, 4.4),
+					CFrame = CFrame.new(westPos.X - 2.4 + col * 2.4 + row * 1.2, 0.1 + row * 1.05, westPos.Z),
+					Color = Color3.fromRGB(255, 206, 48),
+					Material = Enum.Material.Metal,
+					Parent = vipWorld,
+				})
+			end
+		end
+		local bigDiamond = Instance.new("Part")
+		bigDiamond.Name = "VipSultanDiamond"
+		bigDiamond.Size = Vector3.new(3.2, 3.2, 3.2)
+		bigDiamond.CFrame = CFrame.new(westPos.X, 4.9, westPos.Z) * CFrame.Angles(math.rad(45), math.rad(35), math.rad(45))
+		bigDiamond.Color = Color3.fromRGB(92, 245, 255)
+		bigDiamond.Material = Enum.Material.Neon
+		bigDiamond.Anchored = true
+		bigDiamond.CanCollide = false
+		bigDiamond.Parent = vipWorld
+		local dSpk = Instance.new("Sparkles")
+		dSpk.SparkleColor = Color3.fromRGB(130, 250, 255)
+		dSpk.Parent = bigDiamond
+
+		-- East Wing: Sultan Velvet Penthouse Lounge + Glowing Holographic Galaxy Globe
+		local eastPos = Vector3.new(vipCenter.X + 20, -1.6, vipCenter.Z - 4)
+		makePart({
+			Name = "VipLoungeRug",
+			Size = Vector3.new(10.5, 0.2, 10.5),
+			CFrame = CFrame.new(eastPos.X, -1.65, eastPos.Z),
+			Color = Color3.fromRGB(168, 28, 72),
+			Material = Enum.Material.Fabric,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		makePart({
+			Name = "VipSofaSeat",
+			Size = Vector3.new(3.6, 1.8, 8.6),
+			CFrame = CFrame.new(eastPos.X + 2.6, -0.7, eastPos.Z),
+			Color = Color3.fromRGB(186, 32, 76),
+			Material = Enum.Material.Fabric,
+			Parent = vipWorld,
+		})
+		makePart({
+			Name = "VipSofaBack",
+			Size = Vector3.new(1.2, 3.6, 8.6),
+			CFrame = CFrame.new(eastPos.X + 4.0, 0.8, eastPos.Z),
+			Color = Color3.fromRGB(255, 202, 54),
+			Material = Enum.Material.Metal,
+			Parent = vipWorld,
+		})
+		makePart({
+			Name = "VipHoloPedestal",
+			Size = Vector3.new(3.0, 2.4, 3.0),
+			CFrame = CFrame.new(eastPos.X - 2.0, -0.4, eastPos.Z),
+			Color = Color3.fromRGB(36, 22, 74),
+			Material = Enum.Material.Marble,
+			Parent = vipWorld,
+		})
+		local holoGlobe = Instance.new("Part")
+		holoGlobe.Name = "VipHoloGalaxyGlobe"
+		holoGlobe.Shape = Enum.PartType.Ball
+		holoGlobe.Size = Vector3.new(3.6, 3.6, 3.6)
+		holoGlobe.CFrame = CFrame.new(eastPos.X - 2.0, 3.2, eastPos.Z)
+		holoGlobe.Color = Color3.fromRGB(158, 78, 255)
+		holoGlobe.Material = Enum.Material.Neon
+		holoGlobe.Transparency = 0.18
+		holoGlobe.Anchored = true
+		holoGlobe.CanCollide = false
+		holoGlobe.Parent = vipWorld
+		local holoRing = Instance.new("Part")
+		holoRing.Name = "VipHoloRing"
+		holoRing.Shape = Enum.PartType.Cylinder
+		holoRing.Size = Vector3.new(0.2, 6.2, 6.2)
+		holoRing.CFrame = CFrame.new(eastPos.X - 2.0, 3.2, eastPos.Z) * CFrame.Angles(math.rad(20), 0, math.rad(72))
+		holoRing.Color = Color3.fromRGB(255, 214, 62)
+		holoRing.Material = Enum.Material.Neon
+		holoRing.Anchored = true
+		holoRing.CanCollide = false
+		holoRing.Parent = vipWorld
+
+		-- 6) CENTERPIECE: Stepped Royal Gold Dais & Sculpted 4-Poster Sultan Cosmic Bed!
+		--    Top Mattress Surface aligned to Y ≈ 1.4 so bounce height matches Normal Arena smoothly!
+		local dais1 = Instance.new("Part")
+		dais1.Name = "VipDaisStep1"
+		dais1.Shape = Enum.PartType.Cylinder
+		dais1.Size = Vector3.new(0.8, 21.5, 21.5)
+		dais1.CFrame = CFrame.new(vipCenter.X, -1.45, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		dais1.Color = Color3.fromRGB(246, 240, 228)
+		dais1.Material = Enum.Material.Marble
+		dais1.Anchored = true
+		dais1.Parent = vipWorld
+		local daisRim = Instance.new("Part")
+		daisRim.Name = "VipDaisGoldRim"
+		daisRim.Shape = Enum.PartType.Cylinder
+		daisRim.Size = Vector3.new(0.9, 22.1, 22.1)
+		daisRim.CFrame = CFrame.new(vipCenter.X, -1.5, vipCenter.Z) * CFrame.Angles(0, 0, math.rad(90))
+		daisRim.Color = Color3.fromRGB(255, 204, 52)
+		daisRim.Material = Enum.Material.Neon
+		daisRim.Anchored = true
+		daisRim.CanCollide = false
+		daisRim.Parent = vipWorld
+
+		-- Ornate Royal Gold & Deep Mahogany Luxury Bed Frame
+		makePart({
+			Name = "VipBedFrame",
+			Size = Vector3.new(13.6, 1.5, 16.4),
+			CFrame = CFrame.new(vipCenter.X, -0.3, vipCenter.Z),
+			Color = Color3.fromRGB(255, 198, 48),
+			Material = Enum.Material.Metal,
+			Parent = vipWorld,
+		})
+		-- Plush Quilted Royal-Purple & Gold Sultan Bounce Mattress (Squashes elastically on every bounce!)
+		local vipBedPad = makePart({
+			Name = "VipBounceBedPad",
+			Size = Vector3.new(12.2, 1.55, 15.0),
+			CFrame = CFrame.new(vipCenter.X, 0.95, vipCenter.Z),
+			Color = Color3.fromRGB(132, 52, 238),
+			Material = Enum.Material.Fabric,
+			Parent = vipWorld,
+		})
+		local vipBedGlowTrim = makePart({
+			Name = "VipBedGlowTrim",
+			Size = Vector3.new(12.6, 0.35, 15.4),
+			CFrame = CFrame.new(vipCenter.X, 0.45, vipCenter.Z),
+			Color = Color3.fromRGB(255, 214, 62),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		local vipBedSpk = Instance.new("Sparkles")
+		vipBedSpk.SparkleColor = Color3.fromRGB(255, 226, 86)
+		vipBedSpk.Parent = vipBedGlowTrim
+
+		-- Royal Tufted Gold-Framed Headboard + Twin Velvet Pillows + 4 Ornate Corner Finial Posts!
+		makePart({
+			Name = "VipHeadboardGold",
+			Size = Vector3.new(14.0, 6.2, 1.3),
+			CFrame = CFrame.new(vipCenter.X, 2.9, vipCenter.Z - 7.9),
+			Color = Color3.fromRGB(255, 202, 52),
+			Material = Enum.Material.Metal,
+			Parent = vipWorld,
+		})
+		makePart({
+			Name = "VipHeadboardVelvet",
+			Size = Vector3.new(12.2, 4.6, 1.45),
+			CFrame = CFrame.new(vipCenter.X, 3.0, vipCenter.Z - 7.82),
+			Color = Color3.fromRGB(182, 28, 74),
+			Material = Enum.Material.Fabric,
+			CanCollide = false,
+			Parent = vipWorld,
+		})
+		for _, pOff in ipairs({ -3.1, 3.1 }) do
+			makePart({
+				Name = "VipSilkPillow",
+				Size = Vector3.new(4.4, 1.0, 2.6),
+				CFrame = CFrame.new(vipCenter.X + pOff, 2.05, vipCenter.Z - 5.4) * CFrame.Angles(math.rad(14), 0, 0),
+				Color = Color3.fromRGB(255, 246, 224),
+				Material = Enum.Material.Fabric,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+		end
+		for _, cp in ipairs({
+			Vector3.new(-6.6, 0, -8.0),
+			Vector3.new(6.6, 0, -8.0),
+			Vector3.new(-6.6, 0, 8.0),
+			Vector3.new(6.6, 0, 8.0),
+		}) do
+			local postH = if cp.Z < 0 then 7.6 else 4.6
+			makePart({
+				Name = "VipBedPost",
+				Size = Vector3.new(0.95, postH, 0.95),
+				CFrame = CFrame.new(vipCenter.X + cp.X, -0.5 + postH * 0.5, vipCenter.Z + cp.Z),
+				Color = Color3.fromRGB(255, 204, 58),
+				Material = Enum.Material.Metal,
+				CanCollide = false,
+				Parent = vipWorld,
+			})
+			local fin = Instance.new("Part")
+			fin.Name = "VipBedFinial"
+			fin.Shape = Enum.PartType.Ball
+			fin.Size = Vector3.new(1.5, 1.5, 1.5)
+			fin.CFrame = CFrame.new(vipCenter.X + cp.X, -0.2 + postH, vipCenter.Z + cp.Z)
+			fin.Color = Color3.fromRGB(115, 245, 255)
+			fin.Material = Enum.Material.Neon
+			fin.Anchored = true
+			fin.CanCollide = false
+			fin.Parent = vipWorld
+		end
+
+		-- Return Portal from VIP Sultan Palace -> Back to Grand Lobby Plaza!
+		makePortalArch(
+			"PortalFromVipToLobby",
+			"🏠 KEMBALI KE LOBBY",
+			Vector3.new(vipCenter.X, -1.6, vipCenter.Z + 33),
+			vipCenter,
 			Vector3.new(lobbyCenter.X, 3.5, lobbyCenter.Z + 6),
 			Color3.fromRGB(77, 166, 255)
 		)
@@ -1836,7 +2704,7 @@ local function ensureBounceBed(): Model
 
 		buildShopBooth({
 			Name = "TokoSayap",
-			Title = "🪽 TOKO SAYAP",
+			Title = "✨ TOKO SAYAP",
 			Tab = "Wing",
 			Pos = Vector3.new(lobbyCenter.X + 44, 0, lobbyCenter.Z - 44),
 			LookAt = lobbyCenter,
@@ -1861,9 +2729,8 @@ local function ensureBounceBed(): Model
 		-- =====================================================================
 		local eggStandFolder = Instance.new("Folder")
 		eggStandFolder.Name = "EggHatchStand"
-		eggStandFolder.Parent = lobby
 
-		local eggStandPos = Vector3.new(lobbyCenter.X - 54, 0, lobbyCenter.Z + 32)
+		local eggStandPos = Vector3.new(lobbyCenter.X - 54, 0, lobbyCenter.Z + 26)
 		local eggCF = CFrame.lookAt(eggStandPos, Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z))
 		makeWalkway(Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z), eggStandPos)
 
@@ -1894,161 +2761,572 @@ local function ensureBounceBed(): Model
 			Material = Enum.Material.SmoothPlastic,
 			Parent = eggStandFolder,
 		})
-		local eggHeaderPart = makePart({
-			Name = "EggStandHeader",
-			Size = Vector3.new(1, 1, 1),
-			CFrame = eggCF * CFrame.new(0, 10.6, 3.2),
+		-- Crisp 3D Mounted Marquee Sign on Back Wall (NEVER floats over Egg Prize Boards!)
+		local eggMarquee = makePart({
+			Name = "EggStandMarquee",
+			Size = Vector3.new(22.0, 2.8, 1.0),
+			CFrame = eggCF * CFrame.new(0, 9.2, 4.8),
+			Color = Color3.fromRGB(24, 20, 48),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = eggStandFolder,
+		})
+		makePart({
+			Name = "EggStandMarqueeTrim",
+			Size = Vector3.new(22.6, 3.2, 0.7),
+			CFrame = eggCF * CFrame.new(0, 9.2, 4.95),
 			Color = Color3.fromRGB(255, 205, 65),
+			Material = Enum.Material.Neon,
 			CanCollide = false,
 			Parent = eggStandFolder,
 		})
-		eggHeaderPart.Transparency = 1
-		local eggHeadBB = Instance.new("BillboardGui")
-		eggHeadBB.Size = UDim2.fromOffset(280, 56)
-		eggHeadBB.MaxDistance = 170
-		eggHeadBB.AlwaysOnTop = true
-		eggHeadBB.LightInfluence = 0
-		eggHeadBB.Parent = eggHeaderPart
+		local eggHeadGui = Instance.new("SurfaceGui")
+		eggHeadGui.Face = Enum.NormalId.Front
+		eggHeadGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		eggHeadGui.PixelsPerStud = 38
+		eggHeadGui.LightInfluence = 0
+		eggHeadGui.Parent = eggMarquee
 		local eggHeadLbl = Instance.new("TextLabel")
 		eggHeadLbl.Size = UDim2.fromScale(1, 1)
 		eggHeadLbl.BackgroundColor3 = Color3.fromRGB(24, 20, 48)
+		eggHeadLbl.BorderSizePixel = 0
 		eggHeadLbl.Font = Enum.Font.GothamBlack
 		eggHeadLbl.Text = "🥚 KANDANG TELUR PET"
 		eggHeadLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-		eggHeadLbl.TextSize = 20
-		eggHeadLbl.Parent = eggHeadBB
-		local eCr = Instance.new("UICorner")
-		eCr.CornerRadius = UDim.new(0, 14)
-		eCr.Parent = eggHeadLbl
-		local eSt = Instance.new("UIStroke")
-		eSt.Color = Color3.fromRGB(255, 205, 65)
-		eSt.Thickness = 3
-		eSt.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		eSt.Parent = eggHeadLbl
+		eggHeadLbl.TextScaled = true
+		eggHeadLbl.Parent = eggHeadGui
+		local eggHeadPad = Instance.new("UIPadding")
+		eggHeadPad.PaddingLeft = UDim.new(0.05, 0)
+		eggHeadPad.PaddingRight = UDim.new(0.05, 0)
+		eggHeadPad.PaddingTop = UDim.new(0.12, 0)
+		eggHeadPad.PaddingBottom = UDim.new(0.12, 0)
+		eggHeadPad.Parent = eggHeadLbl
 
-		-- 3 Giant Colorful 3D Spotted Eggs on Glowing Pedestals (Awan, Galaksi & Mythic Robux!)
-		for idx, eggDef in ipairs(BounceConfig.EGG_TIERS) do
-			local xOff = (idx - 2) * 7.4
-			local pedCF = eggCF * CFrame.new(xOff, 0, -0.6)
+		-- Shared Builder for Sculpted 3D Eggs + Pet-Sim-Style Floating Prize & % Drop-Rate Display!
+		local propModelsFolder = ReplicatedStorage:FindFirstChild("PropModels")
+		local RARITY_COLORS: { [string]: Color3 } = {
+			COMMON = Color3.fromRGB(215, 224, 240),
+			RARE = Color3.fromRGB(82, 184, 255),
+			EPIC = Color3.fromRGB(185, 102, 255),
+			LEGENDARY = Color3.fromRGB(255, 206, 52),
+			MYTHIC = Color3.fromRGB(255, 92, 195),
+		}
+
+		local function spawn3DEggPedestal(parentFolder: Instance, pedCF: CFrame, eggDef: BounceConfig.EggTierDef): ()
+			local isRobuxEgg = (eggDef.RobuxPrice ~= nil and eggDef.RobuxPrice > 0)
+			local isGodly = (eggDef.Id == "Egg_Godly_Robux")
+			local isVip = (eggDef.Id == "Egg_VIP_Robux")
 
 			local ped = Instance.new("Part")
 			ped.Name = "EggPedestal_" .. eggDef.Id
 			ped.Shape = Enum.PartType.Cylinder
-			ped.Size = Vector3.new(2.2, 5.2, 5.2)
+			ped.Size = Vector3.new(2.2, 5.8, 5.8)
 			ped.CFrame = pedCF * CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, math.rad(90))
-			ped.Color = Color3.fromRGB(36, 32, 68)
+			ped.Color = if isRobuxEgg then Color3.fromRGB(48, 24, 86) else Color3.fromRGB(36, 32, 68)
 			ped.Material = Enum.Material.SmoothPlastic
 			ped.Anchored = true
-			ped.Parent = eggStandFolder
+			ped.Parent = parentFolder
 
 			local pedRing = Instance.new("Part")
 			pedRing.Name = "EggPedRing_" .. eggDef.Id
 			pedRing.Shape = Enum.PartType.Cylinder
-			pedRing.Size = Vector3.new(0.3, 5.6, 5.6)
+			pedRing.Size = Vector3.new(0.36, 6.2, 6.2)
 			pedRing.CFrame = pedCF * CFrame.new(0, 1.32, 0) * CFrame.Angles(0, 0, math.rad(90))
 			pedRing.Color = eggDef.AccentColor
 			pedRing.Material = Enum.Material.Neon
 			pedRing.Anchored = true
 			pedRing.CanCollide = false
-			pedRing.Parent = eggStandFolder
+			pedRing.Parent = parentFolder
 
-			-- Giant 3D Egg Shell (elongated sphere + decorative spots!)
+			-- Extra glowing upper aura ring for premium Robux Eggs!
+			if isRobuxEgg then
+				local haloRing = Instance.new("Part")
+				haloRing.Name = "EggAuraRing_" .. eggDef.Id
+				haloRing.Shape = Enum.PartType.Cylinder
+				haloRing.Size = Vector3.new(0.22, 5.4, 5.4)
+				haloRing.CFrame = pedCF * CFrame.new(0, 3.8, 0) * CFrame.Angles(math.rad(18), 0, math.rad(90))
+				haloRing.Color = if isGodly then Color3.fromRGB(255, 224, 68) else eggDef.AccentColor
+				haloRing.Material = Enum.Material.Neon
+				haloRing.Transparency = 0.25
+				haloRing.Anchored = true
+				haloRing.CanCollide = false
+				haloRing.Parent = parentFolder
+			end
+
+			-- Solid Collider + Prompt Anchor Part (invisible when sculpted Blender 3D Egg is mounted!)
 			local eggPart = Instance.new("Part")
 			eggPart.Name = "EggModel_" .. eggDef.Id
 			eggPart.Shape = Enum.PartType.Ball
-			eggPart.Size = Vector3.new(3.6, 4.8, 3.6)
-			eggPart.CFrame = pedCF * CFrame.new(0, 3.7, 0)
+			eggPart.Size = Vector3.new(4.4, 5.4, 4.4)
+			eggPart.CFrame = pedCF * CFrame.new(0, 3.85, 0)
 			eggPart.Color = eggDef.ShellColor
 			eggPart.Material = Enum.Material.SmoothPlastic
 			eggPart.Anchored = true
 			eggPart.CanCollide = true
 			eggPart:SetAttribute("EggId", eggDef.Id)
-			eggPart.Parent = eggStandFolder
+			eggPart.Parent = parentFolder
 
-			for _, spOff in ipairs({
-				Vector3.new(1.2, 0.6, -1.0),
-				Vector3.new(-1.1, -0.5, -1.1),
-				Vector3.new(0.2, 1.2, -1.3),
-				Vector3.new(-0.9, 0.9, 1.0),
-			}) do
-				local spot = Instance.new("Part")
-				spot.Name = "EggSpot"
-				spot.Shape = Enum.PartType.Ball
-				spot.Size = Vector3.new(1.0, 1.0, 1.0)
-				spot.CFrame = eggPart.CFrame * CFrame.new(spOff)
-				spot.Color = eggDef.SpotColor
-				spot.Material = Enum.Material.Neon
-				spot.Anchored = true
-				spot.CanCollide = false
-				spot.Parent = eggStandFolder
+			local meshName = eggDef.ModelName
+			local eggTpl = if propModelsFolder and meshName then propModelsFolder:FindFirstChild(meshName) else nil
+			if eggTpl and eggTpl:IsA("Model") then
+				eggPart.Transparency = 1
+				local sculptedEgg = eggTpl:Clone()
+				sculptedEgg.Name = "SculptedEgg_" .. eggDef.Id
+				local sc = if isGodly then 1.06 else 0.94
+				-- NOTE: Model:ScaleTo() in Roblox already scales SpecialMesh.Scale automatically!
+				sculptedEgg:ScaleTo(sc)
+				for _, d in ipairs(sculptedEgg:GetDescendants()) do
+					if d:IsA("BasePart") then
+						d.Anchored = true
+						d.CanCollide = false
+						if isGodly then
+							-- Keep sculpted Egg texture intact! Tint via VertexColor so crown, gems & patterns shine!
+							local sm = d:FindFirstChildOfClass("SpecialMesh")
+							if sm then
+								sm.VertexColor = Vector3.new(1.55, 0.62, 1.38)
+							end
+							d.Material = Enum.Material.SmoothPlastic
+						elseif isVip then
+							local sm = d:FindFirstChildOfClass("SpecialMesh")
+							if sm then
+								sm.VertexColor = Vector3.new(0.45, 1.32, 1.68)
+							end
+							d.Material = Enum.Material.SmoothPlastic
+						end
+					end
+				end
+				sculptedEgg:PivotTo(pedCF * CFrame.new(0, 1.38, 0))
+				sculptedEgg.Parent = parentFolder
+			else
+				for _, spOff in ipairs({
+					Vector3.new(1.2, 0.6, -1.0),
+					Vector3.new(-1.1, -0.5, -1.1),
+					Vector3.new(0.2, 1.2, -1.3),
+					Vector3.new(-0.9, 0.9, 1.0),
+				}) do
+					local spot = Instance.new("Part")
+					spot.Name = "EggSpot"
+					spot.Shape = Enum.PartType.Ball
+					spot.Size = Vector3.new(1.0, 1.0, 1.0)
+					spot.CFrame = eggPart.CFrame * CFrame.new(spOff)
+					spot.Color = eggDef.SpotColor
+					spot.Material = Enum.Material.Neon
+					spot.Anchored = true
+					spot.CanCollide = false
+					spot.Parent = parentFolder
+				end
 			end
 
 			local spk = Instance.new("Sparkles")
 			spk.SparkleColor = eggDef.AccentColor
 			spk.Parent = eggPart
 
-			local isRobuxEgg = (eggDef.RobuxPrice ~= nil and eggDef.RobuxPrice > 0)
-			local priceStr = if isRobuxEgg then string.format("R$ %d", eggDef.RobuxPrice :: number) else string.format("%d C", eggDef.Cost)
+			local priceStr = if isRobuxEgg then string.format("R$ %d Robux", eggDef.RobuxPrice :: number) else string.format("%d Coins", eggDef.Cost)
 
 			local prompt = Instance.new("ProximityPrompt")
 			prompt.Name = "HatchPrompt_" .. eggDef.Id
 			prompt.ActionText = string.format("Tetaskan %s (%s)", eggDef.Name, priceStr)
-			prompt.ObjectText = if isRobuxEgg then "💎 Telur Robux" else "Kandang Telur"
+			prompt.ObjectText = if isRobuxEgg then "💎 GACHA TELUR ROBUX" else "🥚 Kandang Telur"
 			prompt.HoldDuration = 0
 			prompt.MaxActivationDistance = 14
 			prompt.RequiresLineOfSight = false
 			prompt:SetAttribute("EggId", eggDef.Id)
 			prompt.Parent = eggPart
 
+			-- PET-SIM-99 STYLE 3D WORLD-SCALE PRIZE & DROP-RATE BOARD ABOVE EVERY EGG!
+			-- Uses Studs-based Size (7.2 x 5.8 studs) so boards scale naturally in 3D perspective
+			-- and NEVER overlap adjacent eggs spaced 11.2 studs apart!
+			local prizes = BounceConfig.GetEggPrizeTable(eggDef.Id)
+			local rowCount = math.max(1, #prizes)
+			local boardHeightStuds = 2.0 + rowCount * 0.78
+
 			local eBB = Instance.new("BillboardGui")
-			eBB.Size = UDim2.fromOffset(180, 48)
-			eBB.StudsOffset = Vector3.new(0, 3.5, 0)
-			eBB.MaxDistance = 65
+			eBB.Name = "EggPrizeDisplay_" .. eggDef.Id
+			eBB.Size = UDim2.new(7.2, 0, boardHeightStuds, 0)
+			eBB.StudsOffset = Vector3.new(0, 5.4, 0)
+			eBB.MaxDistance = 44
+			eBB.AlwaysOnTop = false
 			eBB.LightInfluence = 0
 			eBB.Parent = eggPart
-			local eLbl = Instance.new("TextLabel")
-			eLbl.Size = UDim2.fromScale(1, 1)
-			eLbl.BackgroundColor3 = Color3.fromRGB(24, 20, 48)
-			eLbl.BackgroundTransparency = 0.08
-			eLbl.Font = Enum.Font.GothamBlack
-			eLbl.Text = if isRobuxEgg
-				then string.format("💎 %s\nR$ %d Robux", eggDef.Name, eggDef.RobuxPrice :: number)
-				else string.format("%s\n🪙 %d Coins", eggDef.Name, eggDef.Cost)
-			eLbl.TextColor3 = Color3.fromRGB(255, 245, 228)
-			eLbl.TextSize = 14
-			eLbl.Parent = eBB
+
+			local eBg = Instance.new("Frame")
+			eBg.Size = UDim2.fromScale(1, 1)
+			eBg.BackgroundColor3 = if isRobuxEgg then Color3.fromRGB(28, 16, 56) else Color3.fromRGB(22, 22, 46)
+			eBg.BackgroundTransparency = 0.05
+			eBg.Parent = eBB
 			local ec2 = Instance.new("UICorner")
-			ec2.CornerRadius = UDim.new(0, 10)
-			ec2.Parent = eLbl
+			ec2.CornerRadius = UDim.new(0.08, 0)
+			ec2.Parent = eBg
 			local es2 = Instance.new("UIStroke")
 			es2.Color = eggDef.AccentColor
 			es2.Thickness = 2.2
 			es2.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-			es2.Parent = eLbl
+			es2.Parent = eBg
+
+			local eTitle = Instance.new("TextLabel")
+			eTitle.BackgroundTransparency = 1
+			eTitle.Position = UDim2.fromScale(0.04, 0.03)
+			eTitle.Size = UDim2.fromScale(0.92, 0.14)
+			eTitle.Font = Enum.Font.GothamBlack
+			eTitle.Text = if isGodly then ("🌈 " .. eggDef.Name) elseif isRobuxEgg then ("💎 " .. eggDef.Name) else ("🥚 " .. eggDef.Name)
+			eTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+			eTitle.TextScaled = true
+			eTitle.Parent = eBg
+
+			local pricePill = Instance.new("TextLabel")
+			pricePill.Position = UDim2.fromScale(0.08, 0.18)
+			pricePill.Size = UDim2.fromScale(0.84, 0.13)
+			pricePill.BackgroundColor3 = if isRobuxEgg then Color3.fromRGB(255, 198, 48) else Color3.fromRGB(46, 54, 96)
+			pricePill.Font = Enum.Font.GothamBlack
+			pricePill.Text = if isRobuxEgg then string.format("💎 R$ %d ROBUX", eggDef.RobuxPrice :: number) else string.format("💰 %d COINS", eggDef.Cost)
+			pricePill.TextColor3 = if isRobuxEgg then Color3.fromRGB(28, 18, 48) else Color3.fromRGB(255, 224, 85)
+			pricePill.TextScaled = true
+			pricePill.Parent = eBg
+			local pCor = Instance.new("UICorner")
+			pCor.CornerRadius = UDim.new(0.28, 0)
+			pCor.Parent = pricePill
+			local pPad = Instance.new("UIPadding")
+			pPad.PaddingTop = UDim.new(0.12, 0)
+			pPad.PaddingBottom = UDim.new(0.12, 0)
+			pPad.PaddingLeft = UDim.new(0.06, 0)
+			pPad.PaddingRight = UDim.new(0.06, 0)
+			pPad.Parent = pricePill
+
+			-- Render EVERY prize inside this Egg with its Icon, Name, Rarity Color & exact % Drop Rate!
+			local listAreaY = 0.34
+			local listAreaH = 0.62
+			local rowStep = listAreaH / rowCount
+			local rowH = rowStep * 0.86
+
+			for pi, prize in ipairs(prizes) do
+				local rowY = listAreaY + (pi - 1) * rowStep
+				local rCol = if prize.Evolve >= 2
+					then Color3.fromRGB(255, 112, 225)
+					elseif prize.Evolve == 1 then Color3.fromRGB(255, 218, 68)
+					else (RARITY_COLORS[prize.Rarity] or Color3.fromRGB(220, 225, 240))
+
+				local rowBg = Instance.new("Frame")
+				rowBg.Name = "PrizeRow_" .. tostring(pi)
+				rowBg.Position = UDim2.fromScale(0.04, rowY)
+				rowBg.Size = UDim2.fromScale(0.92, rowH)
+				rowBg.BackgroundColor3 = Color3.fromRGB(16, 14, 34)
+				rowBg.BackgroundTransparency = 0.25
+				rowBg.Parent = eBg
+				local rc = Instance.new("UICorner")
+				rc.CornerRadius = UDim.new(0.22, 0)
+				rc.Parent = rowBg
+
+				local nmLbl = Instance.new("TextLabel")
+				nmLbl.Name = "NameLabel"
+				nmLbl.BackgroundTransparency = 1
+				nmLbl.Position = UDim2.fromScale(0.03, 0.08)
+				nmLbl.Size = UDim2.fromScale(0.66, 0.84)
+				nmLbl.Font = Enum.Font.GothamBold
+				nmLbl.Text = string.format("%s %s", prize.Icon, prize.Name)
+				nmLbl.TextColor3 = rCol
+				nmLbl.TextScaled = true
+				nmLbl.TextXAlignment = Enum.TextXAlignment.Left
+				nmLbl.Parent = rowBg
+
+				local pctLbl = Instance.new("TextLabel")
+				pctLbl.Name = "PctLabel"
+				pctLbl.BackgroundTransparency = 1
+				pctLbl.Position = UDim2.fromScale(0.70, 0.08)
+				pctLbl.Size = UDim2.fromScale(0.27, 0.84)
+				pctLbl.Font = Enum.Font.GothamBlack
+				pctLbl.Text = if prize.Percent < 1
+					then string.format("%.2f%%", prize.Percent)
+					elseif prize.Percent < 10 then string.format("%.1f%%", prize.Percent)
+					else string.format("%.0f%%", prize.Percent)
+				pctLbl.TextColor3 = if prize.Percent <= 0.1 then Color3.fromRGB(255, 112, 225) else Color3.fromRGB(255, 255, 255)
+				pctLbl.TextScaled = true
+				pctLbl.TextXAlignment = Enum.TextXAlignment.Right
+				pctLbl.Parent = rowBg
+			end
 		end
 
-		-- Physical 3D Server Leaderboard Stand centered cleanly between Left & Right Billboards!
+		-- Mount the 2 Coin Eggs cleanly on the West Egg Stand (11.4 studs apart — zero overlapping boards!)
+		local coinEggs: { BounceConfig.EggTierDef } = {}
+		local robuxEggs: { BounceConfig.EggTierDef } = {}
+		for _, eggDef in ipairs(BounceConfig.EGG_TIERS) do
+			if eggDef.RobuxPrice and eggDef.RobuxPrice > 0 then
+				table.insert(robuxEggs, eggDef)
+			else
+				table.insert(coinEggs, eggDef)
+			end
+		end
+
+		for idx, eggDef in ipairs(coinEggs) do
+			local xOff = (idx - (#coinEggs + 1) * 0.5) * 11.4
+			spawn3DEggPedestal(eggStandFolder, eggCF * CFrame.new(xOff, 0, -0.6), eggDef)
+		end
+
+		eggStandFolder.Parent = lobby
+
+		-- =====================================================================
+		-- 💎 GRAND 3D ROBUX EGG GACHA PAVILION (South-East Corner — Clear of AFK Gym Road!)
+		--    3 Exclusive Robux 3D Eggs (R$ 49 VIP, R$ 99 Mythic, R$ 249 Godly Rainbow!)
+		--    East Road to AFK Training Place (Z = +18) is now 100% WIDE OPEN!
+		-- =====================================================================
+		local robuxEggFolder = Instance.new("Folder")
+		robuxEggFolder.Name = "RobuxEggStand"
+		robuxEggFolder.Parent = lobby
+
+		local rEggPos = Vector3.new(lobbyCenter.X + 44, 0, lobbyCenter.Z + 54)
+		local rEggCF = CFrame.lookAt(rEggPos, Vector3.new(lobbyCenter.X + 18, 0, lobbyCenter.Z))
+		makeWalkway(Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z), rEggPos)
+
+		-- Royal Purple & Gold VIP Pavilion Stage (36 studs wide — generous 11.2-stud egg spacing!)
+		makePart({
+			Name = "RobuxEggDeck",
+			Size = Vector3.new(36.0, 1.2, 13.0),
+			CFrame = rEggCF * CFrame.new(0, -1.4, 0),
+			Color = Color3.fromRGB(40, 20, 78),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = robuxEggFolder,
+		})
+		makePart({
+			Name = "RobuxEggRim",
+			Size = Vector3.new(36.6, 0.38, 13.6),
+			CFrame = rEggCF * CFrame.new(0, -0.75, 0),
+			Color = Color3.fromRGB(255, 206, 52),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = robuxEggFolder,
+		})
+		makePart({
+			Name = "RobuxEggBackWall",
+			Size = Vector3.new(35.0, 8.6, 1.2),
+			CFrame = rEggCF * CFrame.new(0, 3.6, 5.2),
+			Color = Color3.fromRGB(30, 16, 62),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = robuxEggFolder,
+		})
+		makePart({
+			Name = "RobuxEggBackGlow",
+			Size = Vector3.new(35.4, 0.45, 1.4),
+			CFrame = rEggCF * CFrame.new(0, 8.0, 5.2),
+			Color = Color3.fromRGB(255, 86, 185),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = robuxEggFolder,
+		})
+
+		-- Crisp 3D Mounted Pavilion Marquee Sign on Back Wall (zero floating overlap!)
+		local rMarquee = makePart({
+			Name = "RobuxEggMarquee",
+			Size = Vector3.new(32.0, 3.2, 1.0),
+			CFrame = rEggCF * CFrame.new(0, 9.8, 5.2),
+			Color = Color3.fromRGB(36, 16, 72),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = robuxEggFolder,
+		})
+		makePart({
+			Name = "RobuxEggMarqueeTrim",
+			Size = Vector3.new(32.6, 3.6, 0.7),
+			CFrame = rEggCF * CFrame.new(0, 9.8, 5.35),
+			Color = Color3.fromRGB(255, 92, 195),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = robuxEggFolder,
+		})
+		local rHeadGui = Instance.new("SurfaceGui")
+		rHeadGui.Face = Enum.NormalId.Front
+		rHeadGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		rHeadGui.PixelsPerStud = 38
+		rHeadGui.LightInfluence = 0
+		rHeadGui.Parent = rMarquee
+		local rHLbl = Instance.new("TextLabel")
+		rHLbl.Size = UDim2.fromScale(1, 1)
+		rHLbl.BackgroundColor3 = Color3.fromRGB(36, 16, 72)
+		rHLbl.BorderSizePixel = 0
+		rHLbl.Font = Enum.Font.GothamBlack
+		rHLbl.Text = "💎 GACHA TELUR ROBUX SULTAN 💎"
+		rHLbl.TextColor3 = Color3.fromRGB(255, 224, 72)
+		rHLbl.TextScaled = true
+		rHLbl.Parent = rHeadGui
+		local rHPad = Instance.new("UIPadding")
+		rHPad.PaddingLeft = UDim.new(0.05, 0)
+		rHPad.PaddingRight = UDim.new(0.05, 0)
+		rHPad.PaddingTop = UDim.new(0.12, 0)
+		rHPad.PaddingBottom = UDim.new(0.12, 0)
+		rHPad.Parent = rHLbl
+
+		for idx, eggDef in ipairs(robuxEggs) do
+			local xOff = (idx - (#robuxEggs + 1) * 0.5) * 11.2
+			spawn3DEggPedestal(robuxEggFolder, rEggCF * CFrame.new(xOff, 0, -0.6), eggDef)
+		end
+
+		-- =====================================================================
+		-- 🎡 PHYSICAL 3D DAILY SPIN WHEEL BOOTH (South-West Lobby Plaza!)
+		-- =====================================================================
+		local wheelStand = Instance.new("Folder")
+		wheelStand.Name = "DailyWheelStand"
+		wheelStand.Parent = lobby
+
+		local wheelPos = Vector3.new(lobbyCenter.X - 34, 0, lobbyCenter.Z + 52)
+		local wheelCF = CFrame.lookAt(wheelPos, Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z))
+		makeWalkway(Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z), wheelPos)
+
+		makePart({
+			Name = "WheelDeck",
+			Size = Vector3.new(14.5, 1.2, 11.5),
+			CFrame = wheelCF * CFrame.new(0, -1.4, 0),
+			Color = Color3.fromRGB(48, 28, 92),
+			Material = Enum.Material.SmoothPlastic,
+			Parent = wheelStand,
+		})
+		makePart({
+			Name = "WheelDeckRim",
+			Size = Vector3.new(15.0, 0.36, 12.0),
+			CFrame = wheelCF * CFrame.new(0, -0.76, 0),
+			Color = Color3.fromRGB(255, 206, 52),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = wheelStand,
+		})
+		-- Twin pillars & golden base supporting the 3D Wheel
+		for _, sx in ipairs({ -4.8, 4.8 }) do
+			makePart({
+				Name = "WheelPillar",
+				Size = Vector3.new(1.1, 8.8, 1.1),
+				CFrame = wheelCF * CFrame.new(sx, 3.6, 1.8),
+				Color = Color3.fromRGB(36, 26, 68),
+				Material = Enum.Material.Metal,
+				Parent = wheelStand,
+			})
+		end
+		local wheelRotor = Instance.new("Part")
+		wheelRotor.Name = "DailyWheelRotor"
+		wheelRotor.Shape = Enum.PartType.Cylinder
+		wheelRotor.Size = Vector3.new(0.9, 8.4, 8.4)
+		wheelRotor.CFrame = wheelCF * CFrame.new(0, 6.2, 1.2) * CFrame.Angles(0, math.rad(90), 0)
+		wheelRotor.Color = Color3.fromRGB(255, 212, 54)
+		wheelRotor.Material = Enum.Material.SmoothPlastic
+		wheelRotor.Anchored = true
+		wheelRotor.CanCollide = false
+		wheelRotor.Parent = wheelStand
+
+		-- 8 Colored Wedge Bulbs around the 3D Wheel Rim
+		for wi, wSlot in ipairs(BounceConfig.DAILY_WHEEL_SLOTS) do
+			local ang = (wi - 1) * (math.pi * 2 / #BounceConfig.DAILY_WHEEL_SLOTS)
+			local peg = Instance.new("Part")
+			peg.Name = "WheelPeg_" .. tostring(wi)
+			peg.Shape = Enum.PartType.Ball
+			peg.Size = Vector3.new(1.35, 1.35, 1.35)
+			peg.CFrame = wheelCF * CFrame.new(math.cos(ang) * 3.4, 6.2 + math.sin(ang) * 3.4, 0.72)
+			peg.Color = wSlot.Color
+			peg.Material = Enum.Material.Neon
+			peg.Anchored = true
+			peg.CanCollide = false
+			peg.Parent = wheelStand
+		end
+		-- Top Red Pointer Arrow
+		makePart({
+			Name = "WheelPointer",
+			Size = Vector3.new(1.1, 1.8, 0.8),
+			CFrame = wheelCF * CFrame.new(0, 10.6, 0.65),
+			Color = Color3.fromRGB(255, 62, 86),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = wheelStand,
+		})
+		local wHub = Instance.new("Part")
+		wHub.Name = "WheelHub"
+		wHub.Shape = Enum.PartType.Ball
+		wHub.Size = Vector3.new(2.2, 2.2, 2.2)
+		wHub.CFrame = wheelCF * CFrame.new(0, 6.2, 0.65)
+		wHub.Color = Color3.fromRGB(255, 232, 92)
+		wHub.Material = Enum.Material.Neon
+		wHub.Anchored = true
+		wHub.CanCollide = false
+		wHub.Parent = wheelStand
+		local wSpk = Instance.new("Sparkles")
+		wSpk.SparkleColor = Color3.fromRGB(255, 224, 72)
+		wSpk.Parent = wHub
+
+		local wheelPad = makePart({
+			Name = "DailyWheelPad",
+			Size = Vector3.new(8.2, 0.45, 4.8),
+			CFrame = wheelCF * CFrame.new(0, -0.55, -2.8),
+			Color = Color3.fromRGB(255, 206, 52),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = wheelStand,
+		})
+		wheelPad.Transparency = 0.25
+
+		local wheelPrompt = Instance.new("ProximityPrompt")
+		wheelPrompt.Name = "DailyWheelPrompt"
+		wheelPrompt.ActionText = "Putar Roda Harian!"
+		wheelPrompt.ObjectText = "🎡 DAILY SPIN WHEEL (GRATIS 1x/HARI!)"
+		wheelPrompt.HoldDuration = 0
+		wheelPrompt.MaxActivationDistance = 16
+		wheelPrompt.RequiresLineOfSight = false
+		wheelPrompt.Parent = wheelRotor
+
+		local wBB = Instance.new("BillboardGui")
+		wBB.Size = UDim2.new(8.6, 0, 2.4, 0)
+		wBB.StudsOffset = Vector3.new(0, 6.2, 0)
+		wBB.MaxDistance = 58
+		wBB.LightInfluence = 0
+		wBB.Parent = wheelRotor
+		local wLbl = Instance.new("TextLabel")
+		wLbl.Size = UDim2.fromScale(1, 1)
+		wLbl.BackgroundColor3 = Color3.fromRGB(28, 18, 58)
+		wLbl.Font = Enum.Font.GothamBlack
+		wLbl.Text = "🎡 DAILY SPIN WHEEL!\n🎁 GRATIS 1x/HARI • GOLDEN PET!"
+		wLbl.TextColor3 = Color3.fromRGB(255, 228, 86)
+		wLbl.TextScaled = true
+		wLbl.Parent = wBB
+		local wCor = Instance.new("UICorner")
+		wCor.CornerRadius = UDim.new(0.22, 0)
+		wCor.Parent = wLbl
+		local wStr = Instance.new("UIStroke")
+		wStr.Color = Color3.fromRGB(255, 206, 52)
+		wStr.Thickness = 2.4
+		wStr.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		wStr.Parent = wLbl
+
+		-- =====================================================================
+		-- 🏆 GRAND HALL OF FAME: TOP 3 PLAYER STATUES PODIUM + LEADERBOARD!
+		-- =====================================================================
 		local lbPos = Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z + 52)
 		local lbCF = CFrame.lookAt(lbPos, Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z))
 		makeWalkway(Vector3.new(lobbyCenter.X, 0, lobbyCenter.Z), lbPos)
 
+		local hallFolder = Instance.new("Folder")
+		hallFolder.Name = "TopPlayerStatuesPodium"
+		hallFolder.Parent = lobby
+
+		-- Elevated Leaderboard Backdrop behind the 3 Champion Statues
 		local lbBoard = makePart({
 			Name = "Leaderboard3D",
-			Size = Vector3.new(12, 10, 1.2),
-			CFrame = lbCF * CFrame.new(0, 5.2, 0),
+			Size = Vector3.new(16, 10, 1.2),
+			CFrame = lbCF * CFrame.new(0, 10.6, 5.4),
 			Color = Color3.fromRGB(28, 34, 54),
 			Material = Enum.Material.SmoothPlastic,
-			Parent = lobby,
+			Parent = hallFolder,
 		})
 		makePart({
 			Name = "LeaderboardFrame",
-			Size = Vector3.new(12.6, 10.6, 0.8),
-			CFrame = lbCF * CFrame.new(0, 5.2, 0),
+			Size = Vector3.new(16.7, 10.7, 0.8),
+			CFrame = lbCF * CFrame.new(0, 10.6, 5.4),
 			Color = Color3.fromRGB(255, 184, 48),
 			Material = Enum.Material.Neon,
 			CanCollide = false,
-			Parent = lobby,
+			Parent = hallFolder,
 		})
+		-- Twin support pillars holding up the Leaderboard Backdrop
+		for _, px in ipairs({ -6.8, 6.8 }) do
+			makePart({
+				Name = "LeaderboardPillar",
+				Size = Vector3.new(1.1, 6.2, 1.1),
+				CFrame = lbCF * CFrame.new(px, 2.8, 5.4),
+				Color = Color3.fromRGB(48, 42, 86),
+				Material = Enum.Material.SmoothPlastic,
+				Parent = hallFolder,
+			})
+		end
 
 		local lbGui = Instance.new("SurfaceGui")
 		lbGui.Name = "LeaderboardGui"
@@ -2068,8 +3346,8 @@ local function ensureBounceBed(): Model
 
 		local lbBody = Instance.new("TextLabel")
 		lbBody.Name = "RankingText"
-		lbBody.Position = UDim2.fromOffset(16, 76)
-		lbBody.Size = UDim2.new(1, -32, 1, -88)
+		lbBody.Position = UDim2.fromOffset(18, 76)
+		lbBody.Size = UDim2.new(1, -36, 1, -88)
 		lbBody.BackgroundTransparency = 1
 		lbBody.Font = Enum.Font.GothamBold
 		lbBody.Text = "Belum ada rekor..."
@@ -2079,22 +3357,387 @@ local function ensureBounceBed(): Model
 		lbBody.TextYAlignment = Enum.TextYAlignment.Top
 		lbBody.Parent = lbGui
 
-		-- Live 3D Leaderboard auto-updater every 3 seconds
+		-- Grand Stepped Base Stage for the 3 Champion Statues
+		makePart({
+			Name = "PodiumStageDeck",
+			Size = Vector3.new(22.4, 1.2, 8.6),
+			CFrame = lbCF * CFrame.new(0, -1.4, 0.2),
+			Color = Color3.fromRGB(248, 242, 228),
+			Material = Enum.Material.Marble,
+			Parent = hallFolder,
+		})
+		makePart({
+			Name = "PodiumStageTrim",
+			Size = Vector3.new(23.0, 0.35, 9.2),
+			CFrame = lbCF * CFrame.new(0, -0.78, 0.2),
+			Color = Color3.fromRGB(255, 198, 52),
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+			Parent = hallFolder,
+		})
+
+		type PodiumConfig = {
+			Rank: number,
+			XOffset: number,
+			Height: number,
+			Scale: number,
+			Medal: string,
+			Accent: Color3,
+			BodyCol: Color3,
+			DummyCol: Color3,
+		}
+		local PODIUM_CONFIGS: { PodiumConfig } = {
+			{
+				Rank = 1,
+				XOffset = 0.0,
+				Height = 4.2,
+				Scale = 1.22,
+				Medal = "🥇 #1",
+				Accent = Color3.fromRGB(255, 206, 54),
+				BodyCol = Color3.fromRGB(58, 46, 98),
+				DummyCol = Color3.fromRGB(255, 212, 72),
+			},
+			{
+				Rank = 2,
+				XOffset = -6.8,
+				Height = 3.0,
+				Scale = 1.10,
+				Medal = "🥈 #2",
+				Accent = Color3.fromRGB(190, 220, 255),
+				BodyCol = Color3.fromRGB(48, 48, 86),
+				DummyCol = Color3.fromRGB(205, 218, 238),
+			},
+			{
+				Rank = 3,
+				XOffset = 6.8,
+				Height = 2.1,
+				Scale = 1.04,
+				Medal = "🥉 #3",
+				Accent = Color3.fromRGB(255, 152, 82),
+				BodyCol = Color3.fromRGB(56, 42, 74),
+				DummyCol = Color3.fromRGB(218, 136, 78),
+			},
+		}
+
+		type PodiumSlotRuntime = {
+			Cfg: PodiumConfig,
+			TopCF: CFrame,
+			NameLabel: TextLabel,
+			StatLabel: TextLabel,
+			StatueModel: Model?,
+			LastUserId: number?,
+		}
+		local podiumSlots: { PodiumSlotRuntime } = {}
+
+		for _, pcfg in ipairs(PODIUM_CONFIGS) do
+			local baseY = -0.8
+			local pedY = baseY + pcfg.Height * 0.5
+			local pedCF = lbCF * CFrame.new(pcfg.XOffset, pedY, -0.2)
+			local topCF = lbCF * CFrame.new(pcfg.XOffset, baseY + pcfg.Height + 0.16, -0.2)
+
+			local pedBlock = makePart({
+				Name = "ChampionPodium_" .. tostring(pcfg.Rank),
+				Size = Vector3.new(5.6, pcfg.Height, 5.2),
+				CFrame = pedCF,
+				Color = pcfg.BodyCol,
+				Material = Enum.Material.SmoothPlastic,
+				Parent = hallFolder,
+			})
+			makePart({
+				Name = "ChampionPodiumTop_" .. tostring(pcfg.Rank),
+				Size = Vector3.new(6.0, 0.32, 5.6),
+				CFrame = topCF * CFrame.new(0, -0.16, 0),
+				Color = pcfg.Accent,
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = hallFolder,
+			})
+
+			-- Crisp Front Rank Plaque on Podium (🥇 #1 / 🥈 #2 / 🥉 #3)
+			local rankGui = Instance.new("SurfaceGui")
+			rankGui.Face = Enum.NormalId.Front
+			rankGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+			rankGui.PixelsPerStud = 42
+			rankGui.LightInfluence = 0
+			rankGui.Parent = pedBlock
+
+			local rankLbl = Instance.new("TextLabel")
+			rankLbl.BackgroundTransparency = 1
+			rankLbl.Size = UDim2.fromScale(1, 1)
+			rankLbl.Font = Enum.Font.GothamBlack
+			rankLbl.Text = pcfg.Medal
+			rankLbl.TextColor3 = pcfg.Accent
+			rankLbl.TextStrokeColor3 = Color3.fromRGB(20, 16, 42)
+			rankLbl.TextStrokeTransparency = 0
+			rankLbl.TextScaled = true
+			rankLbl.Parent = rankGui
+
+			-- Subtle Sparkles & Spotlight on each podium
+			local spkAnchor = makePart({
+				Name = "StatueAnchor_" .. tostring(pcfg.Rank),
+				Size = Vector3.new(1, 1, 1),
+				CFrame = topCF * CFrame.new(0, 3.2 * pcfg.Scale, 0),
+				Color = pcfg.Accent,
+				CanCollide = false,
+				Parent = hallFolder,
+			})
+			spkAnchor.Transparency = 1
+			spkAnchor.CastShadow = false
+
+			local spk = Instance.new("Sparkles")
+			spk.SparkleColor = pcfg.Accent
+			spk.Parent = spkAnchor
+
+			if pcfg.Rank == 1 then
+				local spot = Instance.new("PointLight")
+				spot.Color = Color3.fromRGB(255, 224, 120)
+				spot.Brightness = 1.6
+				spot.Range = 18
+				spot.Parent = spkAnchor
+			end
+
+			-- Crisp Floating Name + Height Badge above each Statue!
+			local sBB = Instance.new("BillboardGui")
+			sBB.Size = UDim2.fromOffset(186, 52)
+			sBB.StudsOffset = Vector3.new(0, 4.3 * pcfg.Scale, 0)
+			sBB.MaxDistance = 95
+			sBB.AlwaysOnTop = false
+			sBB.LightInfluence = 0
+			sBB.Parent = spkAnchor
+
+			local sBg = Instance.new("Frame")
+			sBg.Size = UDim2.fromScale(1, 1)
+			sBg.BackgroundColor3 = Color3.fromRGB(24, 20, 48)
+			sBg.BackgroundTransparency = 0.08
+			sBg.Parent = sBB
+			local sc1 = Instance.new("UICorner")
+			sc1.CornerRadius = UDim.new(0, 12)
+			sc1.Parent = sBg
+			local ss1 = Instance.new("UIStroke")
+			ss1.Color = pcfg.Accent
+			ss1.Thickness = 2.6
+			ss1.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			ss1.Parent = sBg
+
+			local sName = Instance.new("TextLabel")
+			sName.BackgroundTransparency = 1
+			sName.Position = UDim2.fromOffset(6, 4)
+			sName.Size = UDim2.new(1, -12, 0, 22)
+			sName.Font = Enum.Font.GothamBlack
+			sName.Text = pcfg.Medal .. " KOSONG"
+			sName.TextColor3 = Color3.fromRGB(255, 255, 255)
+			sName.TextSize = 14
+			sName.TextTruncate = Enum.TextTruncate.AtEnd
+			sName.Parent = sBg
+
+			local sStat = Instance.new("TextLabel")
+			sStat.BackgroundTransparency = 1
+			sStat.Position = UDim2.fromOffset(6, 26)
+			sStat.Size = UDim2.new(1, -12, 0, 20)
+			sStat.Font = Enum.Font.GothamBlack
+			sStat.Text = "Ayo Rebut Posisi!"
+			sStat.TextColor3 = pcfg.Accent
+			sStat.TextSize = 12
+			sStat.Parent = sBg
+
+			podiumSlots[pcfg.Rank] = {
+				Cfg = pcfg,
+				TopCF = topCF,
+				NameLabel = sName,
+				StatLabel = sStat,
+				StatueModel = nil,
+				LastUserId = -999,
+			}
+		end
+
+		local function buildFallbackChampionDummy(cfg: PodiumConfig): Model
+			local m = Instance.new("Model")
+			m.Name = "ChampionDummy_" .. tostring(cfg.Rank)
+			local sc = cfg.Scale
+			local mat = Enum.Material.Metal
+			local col = cfg.DummyCol
+
+			local torso = Instance.new("Part")
+			torso.Name = "Torso"
+			torso.Size = Vector3.new(2.0, 2.0, 1.0) * sc
+			torso.CFrame = CFrame.new(0, 3.0 * sc, 0)
+			torso.Color = col
+			torso.Material = mat
+			torso.Anchored = true
+			torso.CanCollide = false
+			torso.Parent = m
+
+			local head = Instance.new("Part")
+			head.Name = "Head"
+			head.Shape = Enum.PartType.Ball
+			head.Size = Vector3.new(1.35, 1.35, 1.35) * sc
+			head.CFrame = CFrame.new(0, 4.7 * sc, 0)
+			head.Color = col
+			head.Material = mat
+			head.Anchored = true
+			head.CanCollide = false
+			head.Parent = m
+
+			for _, sx in ipairs({ -0.52, 0.52 }) do
+				local leg = Instance.new("Part")
+				leg.Name = "Leg"
+				leg.Size = Vector3.new(0.92, 2.0, 0.95) * sc
+				leg.CFrame = CFrame.new(sx * sc, 1.0 * sc, 0)
+				leg.Color = col
+				leg.Material = mat
+				leg.Anchored = true
+				leg.CanCollide = false
+				leg.Parent = m
+			end
+			for _, sx in ipairs({ -1.48, 1.48 }) do
+				local arm = Instance.new("Part")
+				arm.Name = "Arm"
+				arm.Size = Vector3.new(0.88, 1.95, 0.88) * sc
+				-- Celebratory raised arms for #1, heroic stance for #2/#3!
+				local armAngle = if cfg.Rank == 1 then math.rad(sx * -142) else math.rad(sx * -18)
+				local armY = if cfg.Rank == 1 then 3.85 * sc else 2.95 * sc
+				arm.CFrame = CFrame.new(sx * sc, armY, 0) * CFrame.Angles(0, 0, armAngle)
+				arm.Color = col
+				arm.Material = mat
+				arm.Anchored = true
+				arm.CanCollide = false
+				arm.Parent = m
+			end
+
+			m.WorldPivot = CFrame.new(0, 0, 0)
+			return m
+		end
+
+		local function spawnStatueOnPodium(slot: PodiumSlotRuntime, userId: number?): ()
+			if slot.StatueModel then
+				slot.StatueModel:Destroy()
+				slot.StatueModel = nil
+			end
+
+			local cfg = slot.Cfg
+			local statue: Model? = nil
+
+			if userId and userId > 0 then
+				local okRig, rig = pcall(function()
+					return Players:CreateHumanoidModelFromUserId(userId)
+				end)
+				if okRig and rig and rig:IsA("Model") then
+					statue = rig
+					for _, desc in ipairs(rig:GetDescendants()) do
+						if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Tool") then
+							desc:Destroy()
+						elseif desc:IsA("Humanoid") then
+							desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+							desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+							desc.PlatformStand = true
+						elseif desc:IsA("BasePart") then
+							desc.Anchored = true
+							desc.CanCollide = false
+						end
+					end
+					pcall(function()
+						rig:ScaleTo(cfg.Scale)
+					end)
+					-- Position feet cleanly on top of the podium!
+					local bbCF, bbSize = rig:GetBoundingBox()
+					local bottomOffsetY = bbCF.Position.Y - (bbSize.Y * 0.5)
+					local curPivotY = rig:GetPivot().Position.Y
+					local footToPivotY = curPivotY - bottomOffsetY
+					rig:PivotTo(slot.TopCF * CFrame.new(0, footToPivotY, 0))
+				end
+			end
+
+			if not statue then
+				local dummy = buildFallbackChampionDummy(cfg)
+				dummy:PivotTo(slot.TopCF)
+				statue = dummy
+			end
+
+			-- Add gleaming 3D Golden Champion Crown hovering above Rank #1!
+			if statue and cfg.Rank == 1 then
+				local bbCF, bbSize = statue:GetBoundingBox()
+				local crownPos = Vector3.new(slot.TopCF.Position.X, bbCF.Position.Y + bbSize.Y * 0.5 + 0.85, slot.TopCF.Position.Z)
+				local crownCF = CFrame.new(crownPos) * (slot.TopCF - slot.TopCF.Position)
+				local crownBase = Instance.new("Part")
+				crownBase.Name = "ChampionCrownRing"
+				crownBase.Shape = Enum.PartType.Cylinder
+				crownBase.Size = Vector3.new(0.42, 1.85, 1.85)
+				crownBase.CFrame = crownCF * CFrame.Angles(0, 0, math.rad(90))
+				crownBase.Color = Color3.fromRGB(255, 212, 54)
+				crownBase.Material = Enum.Material.Neon
+				crownBase.Anchored = true
+				crownBase.CanCollide = false
+				crownBase.Parent = statue
+
+				for pt = 1, 5 do
+					local ang = (pt - 1) * (math.pi * 2 / 5)
+					local spike = Instance.new("Part")
+					spike.Name = "CrownSpike"
+					spike.Size = Vector3.new(0.32, 0.72, 0.32)
+					spike.CFrame = crownCF * CFrame.new(math.cos(ang) * 0.72, 0.42, math.sin(ang) * 0.72)
+					spike.Color = Color3.fromRGB(255, 232, 92)
+					spike.Material = Enum.Material.Neon
+					spike.Anchored = true
+					spike.CanCollide = false
+					spike.Parent = statue
+				end
+			end
+
+			if statue then
+				statue.Name = "TopPlayerStatue_" .. tostring(cfg.Rank)
+				statue.Parent = hallFolder
+				slot.StatueModel = statue
+			end
+		end
+
+		-- Live 3D Leaderboard + Top 3 Champion Statues auto-updater every 3 seconds!
 		task.spawn(function()
 			while lbBoard.Parent do
-				local rows: { { Name: string, Height: number, Coins: number } } = {}
+				local rows: { { UserId: number, Name: string, DisplayName: string, Height: number, Coins: number } } = {}
 				for plr, prof in pairs(playerProfiles) do
-					table.insert(rows, { Name = plr.Name, Height = prof.BestHeight, Coins = prof.Coins })
+					table.insert(rows, {
+						UserId = plr.UserId,
+						Name = plr.Name,
+						DisplayName = plr.DisplayName,
+						Height = prof.BestHeight,
+						Coins = prof.Coins,
+					})
 				end
 				table.sort(rows, function(a, b)
-					return a.Height > b.Height
+					if a.Height ~= b.Height then
+						return a.Height > b.Height
+					end
+					return a.Coins > b.Coins
 				end)
+
 				local lines: { string } = {}
 				for idx = 1, math.min(6, #rows) do
 					local r = rows[idx]
-					table.insert(lines, string.format("#%d  %s — %dm (%d C)", idx, r.Name, r.Height, r.Coins))
+					table.insert(lines, string.format("#%d  %s — %dm (%d C)", idx, r.DisplayName, r.Height, r.Coins))
 				end
 				lbBody.Text = if #lines > 0 then table.concat(lines, "\n") else "Ayo loncat duluan!"
+
+				-- Update all 3 Champion Statue Podiums!
+				for rank = 1, 3 do
+					local slot = podiumSlots[rank]
+					local r = rows[rank]
+					if r then
+						slot.NameLabel.Text = string.format("%s %s", slot.Cfg.Medal, r.DisplayName)
+						slot.StatLabel.Text = string.format("🚀 %dm • 💰 %d C", r.Height, r.Coins)
+						if slot.LastUserId ~= r.UserId then
+							slot.LastUserId = r.UserId
+							task.spawn(spawnStatueOnPodium, slot, r.UserId)
+						end
+					else
+						slot.NameLabel.Text = slot.Cfg.Medal .. " KOSONG"
+						slot.StatLabel.Text = "Ayo Rebut Posisi!"
+						if slot.LastUserId ~= 0 then
+							slot.LastUserId = 0
+							task.spawn(spawnStatueOnPodium, slot, nil)
+						end
+					end
+				end
+
 				task.wait(3)
 			end
 		end)
@@ -2204,7 +3847,7 @@ local function ensureBounceBed(): Model
 		-- Boundary around Grand 3D Lobby Plaza (2x+ spacious, East gateway to AFK Gym!)
 		buildZoneBoundary("Lobby", lobbyCenter, 76, 72, Color3.fromRGB(235, 188, 126), Color3.fromRGB(255, 184, 48), "E", afkRoadZ)
 		-- Boundary around the dedicated AFK Jump-Rope Gym Courtyard (open West/-X side connected to the road!)
-		buildZoneBoundary("AfkGym", afkCenter, 24, 34, Color3.fromRGB(165, 220, 140), Color3.fromRGB(56, 217, 108), "W", afkRoadZ)
+		buildZoneBoundary("AfkGym", afkCenter, 24, 38, Color3.fromRGB(165, 220, 140), Color3.fromRGB(56, 217, 108), "W", afkRoadZ)
 
 		-- =====================================================================
 		-- LOBBY LEFT & RIGHT DECOR (3D Blender Trees, Lamp Posts & 2 Big Billboards!)
@@ -2219,34 +3862,39 @@ local function ensureBounceBed(): Model
 		local cloudTemplate = if envModels then envModels:FindFirstChild("Env_CloudFluffy") else nil
 		local balloonTemplate = if envModels then envModels:FindFirstChild("Env_HotAirBalloon") else nil
 
-		-- 360-DEGREE ENCLOSED VALLEY AROUND GRAND LOBBY
+		-- 360-DEGREE ENCLOSED VALLEY AROUND GRAND LOBBY & AFK GYM STADIUM
 		if terrain then
 			for i = 1, 16 do
 				local ang = (i - 1) * (math.pi * 2 / 16)
-				-- Rolling grassy hills enclosing the entire Lobby perimeter
-				local hx = lobbyCenter.X + math.cos(ang) * 134
-				local hz = lobbyCenter.Z + math.sin(ang) * 128
+				-- Push East hills further out so they frame the OUTSIDE of the AFK Gym Stadium!
+				local eastPush = if math.cos(ang) > 0.35 then 56 else 0
+				local hx = lobbyCenter.X + math.cos(ang) * (138 + eastPush)
+				local hz = lobbyCenter.Z + math.sin(ang) * 132
 				terrain:FillBall(Vector3.new(hx, -4 + (i % 3) * 4, hz), 42 + (i % 2) * 8, Enum.Material.Grass)
-				-- Taller rocky/snowy mountain backdrop peaks behind the hills
 				if i % 2 == 0 then
-					local mx = lobbyCenter.X + math.cos(ang) * 208
-					local mz = lobbyCenter.Z + math.sin(ang) * 208
+					local mx = lobbyCenter.X + math.cos(ang) * (212 + eastPush)
+					local mz = lobbyCenter.Z + math.sin(ang) * 212
 					terrain:FillBall(Vector3.new(mx, 22, mz), 72, Enum.Material.Rock)
 					terrain:FillBall(Vector3.new(mx, 68, mz), 34, Enum.Material.Snow)
 				end
 			end
-			-- Keep the Grand Lobby Plaza, Side Road & AFK Gym Courtyard 100% flat & clear of terrain grass!
-			terrain:FillBlock(CFrame.new(lobbyCenter.X, 12, lobbyCenter.Z), Vector3.new(162, 28, 154), Enum.Material.Air)
-			terrain:FillBlock(CFrame.new(afkCenter.X - 6, 12, afkCenter.Z), Vector3.new(78, 28, 76), Enum.Material.Air)
+			-- Clear Terrain Air deep below floor (-8 studs!) across Lobby, Side Road & AFK Gym so ZERO grass ever pokes through!
+			terrain:FillBlock(CFrame.new(lobbyCenter.X, 10, lobbyCenter.Z), Vector3.new(172, 36, 164), Enum.Material.Air)
+			terrain:FillBlock(CFrame.new(lobbyCenter.X + 82, 10, afkRoadZ), Vector3.new(44, 36, 30), Enum.Material.Air)
+			terrain:FillBlock(CFrame.new(afkCenter.X, 10, afkCenter.Z), Vector3.new(68, 36, 94), Enum.Material.Air)
 		end
 
-		local leftAdPos = Vector3.new(lobbyCenter.X - 48, -2.0, lobbyCenter.Z + 46)
-		local rightAdPos = Vector3.new(lobbyCenter.X + 48, -2.0, lobbyCenter.Z + 46)
+		-- Flanking the Twin North Portals cleanly (zero collision with Robux Eggs, Coin Eggs, or AFK Gym!)
+		local leftAdPos = Vector3.new(lobbyCenter.X - 31, -2.0, lobbyCenter.Z - 58)
+		local rightAdPos = Vector3.new(lobbyCenter.X + 31, -2.0, lobbyCenter.Z - 58)
 
 		-- Scenic 360-degree ring of Blender 3D Trees cleanly OUTSIDE the Grand Lobby fence!
 		local keepClearPoints = {
 			leftAdPos,
 			rightAdPos,
+			eggStandPos,
+			rEggPos,
+			wheelPos,
 			Vector3.new(lobbyCenter.X - 58, -2.0, lobbyCenter.Z + 2),
 			Vector3.new(lobbyCenter.X + 58, -2.0, lobbyCenter.Z - 10),
 			Vector3.new(lobbyCenter.X + 44, -2.0, lobbyCenter.Z - 44),
@@ -2290,24 +3938,27 @@ local function ensureBounceBed(): Model
 			end
 		end
 
-		-- 6 Cozy 3D Brick Townhouses nestled around the Grand Lobby village hills!
+		-- Cozy 3D Storybook Townhouses around the Grand Lobby village hills (strictly clear of AFK Gym & Road!)
 		if houseTemplate and houseTemplate:IsA("Model") then
 			for i = 1, 6 do
 				local ang = math.rad(30 + (i - 1) * 60)
-				local hx = lobbyCenter.X + math.cos(ang) * 106
-				local hz = lobbyCenter.Z + math.sin(ang) * 102
+				local hx = lobbyCenter.X + math.cos(ang) * 108
+				local hz = lobbyCenter.Z + math.sin(ang) * 104
+				local hPos = Vector3.new(hx, -2.0, hz)
+				-- Never spawn a house inside or clipping into the AFK Gym Courtyard or connecting road!
+				if (hPos - afkCenter).Magnitude < 64 or (hPos - Vector3.new(lobbyCenter.X + 82, -2.0, afkRoadZ)).Magnitude < 36 then
+					continue
+				end
 				local hClone = houseTemplate:Clone()
 				hClone.Name = "LobbyVillageHouse_" .. tostring(i)
 				hClone:ScaleTo(1.25)
 				for _, d in ipairs(hClone:GetDescendants()) do
-					if d:IsA("SpecialMesh") then
-						d.Scale = d.Scale * 1.25
-					elseif d:IsA("BasePart") then
+					if d:IsA("BasePart") then
 						d.Anchored = true
 						d.CanCollide = false
 					end
 				end
-				hClone:PivotTo(CFrame.lookAt(Vector3.new(hx, -2.0, hz), Vector3.new(lobbyCenter.X, -2.0, lobbyCenter.Z)) * CFrame.Angles(0, math.pi, 0))
+				hClone:PivotTo(CFrame.lookAt(hPos, Vector3.new(lobbyCenter.X, -2.0, lobbyCenter.Z)) * CFrame.Angles(0, math.pi, 0))
 				hClone.Parent = lobbyDecor
 			end
 		end
@@ -2647,16 +4298,17 @@ local function ensureBounceBed(): Model
 			flag.CastShadow = false
 		end
 		local gateBB = Instance.new("BillboardGui")
-		gateBB.Size = UDim2.fromOffset(330, 56)
+		gateBB.Size = UDim2.fromOffset(350, 56)
 		gateBB.StudsOffset = Vector3.new(0, 2.7, 0)
 		gateBB.MaxDistance = 240
+		gateBB.LightInfluence = 0
 		gateBB.Parent = gateBeam
 		local gateLbl = Instance.new("TextLabel")
 		gateLbl.Size = UDim2.fromScale(1, 1)
 		gateLbl.BackgroundColor3 = Color3.fromRGB(22, 26, 48)
 		gateLbl.BackgroundTransparency = 0.06
 		gateLbl.Font = Enum.Font.GothamBlack
-		gateLbl.Text = "BOING! GYM PARK — LATIHAN AFK →"
+		gateLbl.Text = "🏋️ BOING! GYM STADIUM — AFK SKILL →"
 		gateLbl.TextColor3 = Color3.fromRGB(100, 255, 155)
 		gateLbl.TextSize = 15
 		gateLbl.Parent = gateBB
@@ -2665,22 +4317,23 @@ local function ensureBounceBed(): Model
 		glc.Parent = gateLbl
 		local gls = Instance.new("UIStroke")
 		gls.Color = Color3.fromRGB(56, 217, 108)
-		gls.Thickness = 2.5
+		gls.Thickness = 2.6
+		gls.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		gls.Parent = gateLbl
 
 		-- 3) Dedicated Sports Court Courtyard Deck (Warm Cream Stone + Blue/Red Athletic Track Walkway!)
 		makePart({
 			Name = "AfkGymDeck",
-			Size = Vector3.new(46, 0.7, 66),
+			Size = Vector3.new(46, 0.7, 74),
 			CFrame = CFrame.new(afkCenter.X, -1.65, afkCenter.Z),
 			Color = Color3.fromRGB(238, 232, 218),
 			Material = Enum.Material.SmoothPlastic,
 			Parent = afkFolder,
 		})
-		-- North-South Sports Track Walkway in front of the 5 Jump-Rope Bays
+		-- North-South Sports Track Walkway in front of the 6 Jump-Rope Bays
 		makePart({
 			Name = "GymWalkwayTrack",
-			Size = Vector3.new(8.5, 0.1, 56),
+			Size = Vector3.new(8.5, 0.1, 66),
 			CFrame = CFrame.new(afkCenter.X - 5.2, deckY + 0.02, afkCenter.Z),
 			Color = Color3.fromRGB(68, 152, 235),
 			Material = Enum.Material.SmoothPlastic,
@@ -2690,7 +4343,7 @@ local function ensureBounceBed(): Model
 		for _, wx in ipairs({ -9.2, -1.2 }) do
 			makePart({
 				Name = "GymWalkwayTrim",
-				Size = Vector3.new(0.35, 0.12, 56),
+				Size = Vector3.new(0.35, 0.12, 66),
 				CFrame = CFrame.new(afkCenter.X + wx, deckY + 0.03, afkCenter.Z),
 				Color = Color3.fromRGB(255, 250, 240),
 				Material = Enum.Material.SmoothPlastic,
@@ -2930,15 +4583,16 @@ local function ensureBounceBed(): Model
 		end
 		if coachHead then
 			local cBB = Instance.new("BillboardGui")
-			cBB.Size = UDim2.fromOffset(230, 52)
+			cBB.Size = UDim2.fromOffset(250, 56)
 			cBB.StudsOffset = Vector3.new(0, 2.3, 0)
-			cBB.MaxDistance = 80
+			cBB.MaxDistance = 85
+			cBB.LightInfluence = 0
 			cBB.Parent = coachHead
 			local cLbl = Instance.new("TextLabel")
 			cLbl.Size = UDim2.fromScale(1, 1)
 			cLbl.BackgroundColor3 = Color3.fromRGB(255, 250, 240)
 			cLbl.Font = Enum.Font.GothamBold
-			cLbl.Text = "COACH BOING:\nAyo AFK lompat tali biar makin kuat!"
+			cLbl.Text = "🏋️ COACH BOING:\nLompat terus = STREAK s/d x2.0 SKILL!"
 			cLbl.TextColor3 = Color3.fromRGB(30, 27, 58)
 			cLbl.TextSize = 12
 			cLbl.Parent = cBB
@@ -2947,8 +4601,37 @@ local function ensureBounceBed(): Model
 			cc.Parent = cLbl
 			local cs = Instance.new("UIStroke")
 			cs.Color = Color3.fromRGB(30, 27, 58)
-			cs.Thickness = 2
+			cs.Thickness = 2.2
+			cs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 			cs.Parent = cLbl
+		end
+
+		-- Scenic Blender 3D Trees surrounding the outside of the AFK Gym Stadium (clean open courtyard!)
+		if treeTemplate and treeTemplate:IsA("Model") then
+			local gymTreeSpots = {
+				Vector3.new(afkCenter.X + 30, -2.0, afkCenter.Z - 34),
+				Vector3.new(afkCenter.X + 32, -2.0, afkCenter.Z - 12),
+				Vector3.new(afkCenter.X + 32, -2.0, afkCenter.Z + 12),
+				Vector3.new(afkCenter.X + 30, -2.0, afkCenter.Z + 34),
+				Vector3.new(afkCenter.X - 6, -2.0, afkCenter.Z - 46),
+				Vector3.new(afkCenter.X + 14, -2.0, afkCenter.Z - 46),
+				Vector3.new(afkCenter.X - 6, -2.0, afkCenter.Z + 46),
+				Vector3.new(afkCenter.X + 14, -2.0, afkCenter.Z + 46),
+			}
+			for ti, tPos in ipairs(gymTreeSpots) do
+				local tc = treeTemplate:Clone()
+				tc.Name = "GymScenicTree_" .. tostring(ti)
+				local sc = 0.92 + (ti % 3) * 0.16
+				tc:ScaleTo(sc)
+				for _, d in ipairs(tc:GetDescendants()) do
+					if d:IsA("BasePart") then
+						d.Anchored = true
+						d.CanCollide = false
+					end
+				end
+				tc:PivotTo(CFrame.new(tPos) * CFrame.Angles(0, ti * 1.1, 0))
+				tc.Parent = afkFolder
+			end
 		end
 
 		-- =====================================================================
@@ -3243,35 +4926,37 @@ local function ensureBounceBed(): Model
 		local afkBannerPart = makePart({
 			Name = "AfkZoneBanner",
 			Size = Vector3.new(1, 1, 1),
-			CFrame = CFrame.new(afkCenter.X + 6, 10.6, afkCenter.Z),
+			CFrame = CFrame.new(afkCenter.X + 6, 11.4, afkCenter.Z),
 			Color = Color3.fromRGB(255, 184, 48),
 			CanCollide = false,
 			Parent = afkFolder,
 		})
 		afkBannerPart.Transparency = 1
 		local afkZoneBB = Instance.new("BillboardGui")
-		afkZoneBB.Size = UDim2.fromOffset(400, 56)
+		afkZoneBB.Size = UDim2.fromOffset(470, 62)
 		afkZoneBB.MaxDistance = 240
+		afkZoneBB.LightInfluence = 0
 		afkZoneBB.Parent = afkBannerPart
 		local afkZoneLbl = Instance.new("TextLabel")
 		afkZoneLbl.Size = UDim2.fromScale(1, 1)
 		afkZoneLbl.BackgroundColor3 = Color3.fromRGB(22, 26, 48)
 		afkZoneLbl.BackgroundTransparency = 0.06
 		afkZoneLbl.Font = Enum.Font.GothamBlack
-		afkZoneLbl.Text = "PILIH ALAT LOMPAT TALI — BERDIRI UNTUK AFK!"
-		afkZoneLbl.TextColor3 = Color3.fromRGB(255, 215, 90)
+		afkZoneLbl.Text = "🏋️ 6 ALAT LATIHAN AFK • TALI • TRAMPOLIN • BARBEL • TREADMILL • TINJU • MEDITASI!"
+		afkZoneLbl.TextColor3 = Color3.fromRGB(255, 224, 95)
 		afkZoneLbl.TextSize = 15
 		afkZoneLbl.Parent = afkZoneBB
 		local azc = Instance.new("UICorner")
-		azc.CornerRadius = UDim.new(0, 12)
+		azc.CornerRadius = UDim.new(0, 14)
 		azc.Parent = afkZoneLbl
 		local azs = Instance.new("UIStroke")
 		azs.Color = Color3.fromRGB(255, 184, 48)
-		azs.Thickness = 2.5
+		azs.Thickness = 2.8
+		azs.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		azs.Parent = afkZoneLbl
 
 		-- =====================================================================
-		-- 5) 5 Separated & Distinct Themed Mini-Arena Bays (with Overhead Arches & Unique Props!)
+		-- 5) 6 Separated & Distinct Themed Mini-Arena Bays (Tier 1..6 Dewa Petir!)
 		-- =====================================================================
 		local bayThemes = {
 			{ FloorCol = Color3.fromRGB(82, 168, 86), FloorMat = Enum.Material.Grass, WallCol = Color3.fromRGB(165, 112, 64), WallMat = Enum.Material.Wood },
@@ -3279,19 +4964,20 @@ local function ensureBounceBed(): Model
 			{ FloorCol = Color3.fromRGB(54, 58, 82), FloorMat = Enum.Material.DiamondPlate, WallCol = Color3.fromRGB(255, 184, 48), WallMat = Enum.Material.Metal },
 			{ FloorCol = Color3.fromRGB(38, 30, 42), FloorMat = Enum.Material.Slate, WallCol = Color3.fromRGB(255, 87, 87), WallMat = Enum.Material.Metal },
 			{ FloorCol = Color3.fromRGB(24, 18, 52), FloorMat = Enum.Material.SmoothPlastic, WallCol = Color3.fromRGB(145, 85, 255), WallMat = Enum.Material.Neon },
+			{ FloorCol = Color3.fromRGB(36, 26, 68), FloorMat = Enum.Material.Marble, WallCol = Color3.fromRGB(255, 212, 62), WallMat = Enum.Material.Neon },
 		}
 
 		for idx, tier in ipairs(BounceConfig.AFK_TRAINERS) do
 			local sx = afkCenter.X + 7
-			local sz = afkCenter.Z + (idx - 3) * 12.2
+			local sz = afkCenter.Z + (idx - 3.5) * 10.8
 			local basePos = Vector3.new(sx, -1.3, sz)
 			local theme = bayThemes[idx] or bayThemes[1]
 			local pillarH = 4.6 + idx * 0.45
 
-			-- Distinct Individual Mini-Arena Floor Bay (14.5x10.2 studs, separated cleanly from neighbors!)
+			-- Distinct Individual Mini-Arena Floor Bay (14.5x9.6 studs, separated cleanly from neighbors!)
 			makePart({
 				Name = tier.Id .. "_BayFloor",
-				Size = Vector3.new(14.5, 0.35, 10.2),
+				Size = Vector3.new(14.5, 0.35, 9.4),
 				CFrame = CFrame.new(basePos.X, basePos.Y + 0.15, basePos.Z),
 				Color = theme.FloorCol,
 				Material = theme.FloorMat,
@@ -3299,10 +4985,10 @@ local function ensureBounceBed(): Model
 			})
 
 			-- Side Divider Low Walls + Back Accent Wall + 4 Tier Corner Pillars + Overhead Entry Arch!
-			for _, dz in ipairs({ -5.2, 5.2 }) do
+			for _, dz in ipairs({ -4.8, 4.8 }) do
 				makePart({
 					Name = tier.Id .. "_Divider",
-					Size = Vector3.new(14.5, 1.4, 0.45),
+					Size = Vector3.new(14.5, 1.4, 0.42),
 					CFrame = CFrame.new(basePos.X, basePos.Y + 0.85, basePos.Z + dz),
 					Color = theme.WallCol,
 					Material = theme.WallMat,
@@ -3312,7 +4998,7 @@ local function ensureBounceBed(): Model
 			end
 			makePart({
 				Name = tier.Id .. "_BackPanel",
-				Size = Vector3.new(0.6, 4.8, 10.6),
+				Size = Vector3.new(0.6, 4.8, 9.8),
 				CFrame = CFrame.new(basePos.X + 7.2, basePos.Y + 2.4, basePos.Z),
 				Color = theme.WallCol,
 				Material = theme.WallMat,
@@ -3322,7 +5008,7 @@ local function ensureBounceBed(): Model
 			-- Glowing Tier Stripe along the Back Panel
 			makePart({
 				Name = tier.Id .. "_BackGlow",
-				Size = Vector3.new(0.75, 0.45, 9.6),
+				Size = Vector3.new(0.75, 0.45, 8.8),
 				CFrame = CFrame.new(basePos.X + 7.15, basePos.Y + 4.3, basePos.Z),
 				Color = tier.AccentColor,
 				Material = Enum.Material.Neon,
@@ -3330,7 +5016,7 @@ local function ensureBounceBed(): Model
 				Parent = afkFolder,
 			})
 			for _, px in ipairs({ -7.0, 7.0 }) do
-				for _, pz in ipairs({ -5.1, 5.1 }) do
+				for _, pz in ipairs({ -4.7, 4.7 }) do
 					makePart({
 						Name = tier.Id .. "_Pillar",
 						Size = Vector3.new(0.85, pillarH, 0.85),
@@ -3355,7 +5041,7 @@ local function ensureBounceBed(): Model
 			-- Overhead Front Arch Beam bridging the 2 front pillars of each Bay
 			makePart({
 				Name = tier.Id .. "_FrontArch",
-				Size = Vector3.new(0.9, 0.7, 10.6),
+				Size = Vector3.new(0.9, 0.7, 9.8),
 				CFrame = CFrame.new(basePos.X - 7.0, basePos.Y + pillarH - 0.2, basePos.Z),
 				Color = theme.WallCol,
 				Material = theme.WallMat,
@@ -3364,7 +5050,7 @@ local function ensureBounceBed(): Model
 			})
 			makePart({
 				Name = tier.Id .. "_ArchNeon",
-				Size = Vector3.new(1.0, 0.28, 9.2),
+				Size = Vector3.new(1.0, 0.28, 8.6),
 				CFrame = CFrame.new(basePos.X - 7.0, basePos.Y + pillarH - 0.65, basePos.Z),
 				Color = tier.AccentColor,
 				Material = Enum.Material.Neon,
@@ -3466,22 +5152,54 @@ local function ensureBounceBed(): Model
 						CanCollide = false,
 						Parent = afkFolder,
 					})
+				elseif idx == 6 then
+					-- Tier 6 Endgame: Golden-Cyan Divine Lightning Pylons!
+					makePart({
+						Name = "Bay6Pylon",
+						Size = Vector3.new(1.2, 3.2, 1.2),
+						CFrame = CFrame.new(basePos.X + 5.6, basePos.Y + 1.8, basePos.Z + cz),
+						Color = Color3.fromRGB(255, 212, 62),
+						Material = Enum.Material.Neon,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+					local orb = makePart({
+						Name = "Bay6Orb",
+						Size = Vector3.new(1.3, 1.3, 1.3),
+						CFrame = CFrame.new(basePos.X + 5.6, basePos.Y + 4.1, basePos.Z + cz),
+						Color = Color3.fromRGB(72, 248, 255),
+						Material = Enum.Material.Neon,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+					orb.Shape = Enum.PartType.Ball
+					local sp6 = Instance.new("Sparkles")
+					sp6.SparkleColor = Color3.fromRGB(255, 224, 72)
+					sp6.Parent = orb
 				end
 			end
 
-			-- Tier 5 Cosmic Bonus: Floating Neon Halo Overhead!
-			if idx == 5 then
+			-- Tier 5 & 6 Overhead Rotating Neon Halo Rings!
+			if idx >= 5 then
 				local halo = Instance.new("Part")
-				halo.Name = "CosmicBayHalo"
+				halo.Name = "BayHalo_" .. tostring(idx)
 				halo.Shape = Enum.PartType.Cylinder
-				halo.Size = Vector3.new(0.3, 8.8, 8.8)
+				halo.Size = Vector3.new(0.32, 8.8, 8.8)
 				halo.CFrame = CFrame.new(basePos.X, basePos.Y + 8.6, basePos.Z) * CFrame.Angles(0, 0, math.rad(90))
-				halo.Color = Color3.fromRGB(165, 85, 255)
+				halo.Color = if idx == 6 then Color3.fromRGB(255, 212, 62) else Color3.fromRGB(165, 85, 255)
 				halo.Material = Enum.Material.Neon
-				halo.Transparency = 0.25
+				halo.Transparency = 0.22
 				halo.Anchored = true
 				halo.CanCollide = false
 				halo.Parent = afkFolder
+				if idx == 6 then
+					local innerH = halo:Clone()
+					innerH.Name = "BayHaloInner_6"
+					innerH.Size = Vector3.new(0.28, 6.2, 6.2)
+					innerH.CFrame = CFrame.new(basePos.X, basePos.Y + 9.4, basePos.Z) * CFrame.Angles(0, 0, math.rad(90))
+					innerH.Color = Color3.fromRGB(72, 248, 255)
+					innerH.Parent = afkFolder
+				end
 			end
 
 			-- Chunky octagonal/round training base
@@ -3507,7 +5225,7 @@ local function ensureBounceBed(): Model
 			tRim.CanCollide = false
 			tRim.Parent = afkFolder
 
-			-- Interactive Bouncy Training Pad
+			-- Interactive Workout Pad / Station Equipment (Unique 3D Apparatus per Activity!)
 			local tPad = Instance.new("Part")
 			tPad.Name = tier.Id
 			tPad.Shape = Enum.PartType.Cylinder
@@ -3518,9 +5236,148 @@ local function ensureBounceBed(): Model
 			tPad.Anchored = true
 			tPad.CanCollide = true
 			tPad:SetAttribute("TrainerId", tier.Id)
+			tPad:SetAttribute("Activity", tier.Activity)
 			tPad:SetAttribute("MinSkill", tier.MinSkill)
 			tPad:SetAttribute("SkillPerSec", tier.SkillPerSec)
 			tPad.Parent = afkFolder
+
+			-- Physical 3D Gym Apparatus Props matching each Station's Workout Activity!
+			if tier.Activity == "Trampoline" then
+				-- Raised Blue Elastic Trampoline Frame + 6 Metallic Coil Spring Legs!
+				for si = 1, 6 do
+					local ang = (si - 1) * (math.pi * 2 / 6)
+					makePart({
+						Name = "TrampLeg_" .. si,
+						Size = Vector3.new(0.32, 1.35, 0.32),
+						CFrame = CFrame.new(basePos.X + math.cos(ang) * 3.1, basePos.Y + 0.85, basePos.Z + math.sin(ang) * 3.1),
+						Color = Color3.fromRGB(220, 232, 248),
+						Material = Enum.Material.Metal,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+				end
+				tPad.CFrame = CFrame.new(basePos.X, basePos.Y + 1.48, basePos.Z) * CFrame.Angles(0, 0, math.rad(90))
+				tRim.CFrame = CFrame.new(basePos.X, basePos.Y + 1.42, basePos.Z) * CFrame.Angles(0, 0, math.rad(90))
+			elseif tier.Activity == "Barbell" then
+				-- Golden Squat / Barbell Safety Rack framing both sides of the lifting mat!
+				for _, rz in ipairs({ -3.3, 3.3 }) do
+					makePart({
+						Name = "SquatRackPost",
+						Size = Vector3.new(0.55, 5.2, 0.55),
+						CFrame = CFrame.new(basePos.X + 2.2, basePos.Y + 2.6, basePos.Z + rz),
+						Color = Color3.fromRGB(36, 40, 62),
+						Material = Enum.Material.Metal,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+					makePart({
+						Name = "SquatRackHook",
+						Size = Vector3.new(1.1, 0.35, 0.55),
+						CFrame = CFrame.new(basePos.X + 1.65, basePos.Y + 3.8, basePos.Z + rz),
+						Color = Color3.fromRGB(255, 195, 48),
+						Material = Enum.Material.Neon,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+				end
+			elseif tier.Activity == "Treadmill" then
+				-- Full 3D Fiery Turbo Treadmill (Running Belt Deck + Front Speed Console + Handrails!)
+				makePart({
+					Name = "TreadmillDeck",
+					Size = Vector3.new(6.8, 0.55, 3.8),
+					CFrame = CFrame.new(basePos.X, basePos.Y + 1.05, basePos.Z),
+					Color = Color3.fromRGB(28, 22, 34),
+					Material = Enum.Material.DiamondPlate,
+					CanCollide = false,
+					Parent = afkFolder,
+				})
+				for strip = -2, 2 do
+					makePart({
+						Name = "TreadmillBeltStripe",
+						Size = Vector3.new(0.32, 0.10, 3.2),
+						CFrame = CFrame.new(basePos.X + strip * 1.15, basePos.Y + 1.34, basePos.Z),
+						Color = Color3.fromRGB(255, 92, 48),
+						Material = Enum.Material.Neon,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+				end
+				-- Front inclined Speed Dashboard Console + Side Handrails
+				makePart({
+					Name = "TreadmillConsolePost",
+					Size = Vector3.new(0.55, 3.8, 3.4),
+					CFrame = CFrame.new(basePos.X + 3.2, basePos.Y + 2.8, basePos.Z) * CFrame.Angles(0, 0, math.rad(-14)),
+					Color = Color3.fromRGB(40, 32, 52),
+					Material = Enum.Material.Metal,
+					CanCollide = false,
+					Parent = afkFolder,
+				})
+				makePart({
+					Name = "TreadmillScreen",
+					Size = Vector3.new(0.28, 1.35, 2.8),
+					CFrame = CFrame.new(basePos.X + 2.85, basePos.Y + 4.45, basePos.Z) * CFrame.Angles(0, 0, math.rad(-32)),
+					Color = Color3.fromRGB(255, 118, 42),
+					Material = Enum.Material.Neon,
+					CanCollide = false,
+					Parent = afkFolder,
+				})
+				for _, hz in ipairs({ -1.9, 1.9 }) do
+					makePart({
+						Name = "TreadmillRail",
+						Size = Vector3.new(3.2, 0.24, 0.24),
+						CFrame = CFrame.new(basePos.X + 1.5, basePos.Y + 3.7, basePos.Z + hz),
+						Color = Color3.fromRGB(255, 87, 87),
+						Material = Enum.Material.Metal,
+						CanCollide = false,
+						Parent = afkFolder,
+					})
+				end
+			elseif tier.Activity == "PunchingBag" then
+				-- Hanging Glowing Cosmic Heavy Punching Bag right in front of the pad!
+				makePart({
+					Name = "CosmicBagArm",
+					Size = Vector3.new(4.2, 0.45, 0.45),
+					CFrame = CFrame.new(basePos.X + 5.0, basePos.Y + 7.2, basePos.Z),
+					Color = Color3.fromRGB(165, 95, 255),
+					Material = Enum.Material.Metal,
+					CanCollide = false,
+					Parent = afkFolder,
+				})
+				makePart({
+					Name = "CosmicBagChain",
+					Size = Vector3.new(0.18, 1.6, 0.18),
+					CFrame = CFrame.new(basePos.X + 3.3, basePos.Y + 6.3, basePos.Z),
+					Color = Color3.fromRGB(230, 220, 255),
+					Material = Enum.Material.Metal,
+					CanCollide = false,
+					Parent = afkFolder,
+				})
+				local cBag = Instance.new("Part")
+				cBag.Name = "Trainer5_CosmicBag"
+				cBag.Shape = Enum.PartType.Cylinder
+				cBag.Size = Vector3.new(4.2, 2.0, 2.0)
+				cBag.CFrame = CFrame.new(basePos.X + 3.3, basePos.Y + 3.6, basePos.Z) * CFrame.Angles(0, 0, math.rad(90))
+				cBag.Color = Color3.fromRGB(145, 72, 255)
+				cBag.Material = Enum.Material.Neon
+				cBag.Anchored = true
+				cBag.CanCollide = false
+				cBag.Parent = afkFolder
+				local bSpk = Instance.new("Sparkles")
+				bSpk.SparkleColor = Color3.fromRGB(92, 245, 255)
+				bSpk.Parent = cBag
+			elseif tier.Activity == "Meditation" then
+				-- Raised Golden Celestial Meditation Rune Altar!
+				local altar = Instance.new("Part")
+				altar.Name = "DivineMeditationRune"
+				altar.Shape = Enum.PartType.Cylinder
+				altar.Size = Vector3.new(0.24, 4.4, 4.4)
+				altar.CFrame = CFrame.new(basePos.X, basePos.Y + 1.24, basePos.Z) * CFrame.Angles(0, 0, math.rad(90))
+				altar.Color = Color3.fromRGB(72, 248, 255)
+				altar.Material = Enum.Material.Neon
+				altar.Anchored = true
+				altar.CanCollide = false
+				altar.Parent = afkFolder
+			end
 
 			local padLight = Instance.new("PointLight")
 			padLight.Color = tier.AccentColor
@@ -3529,55 +5386,62 @@ local function ensureBounceBed(): Model
 			padLight.Shadows = false
 			padLight.Parent = tPad
 
-			-- Floating Info Sign above each AFK Station
-			local sBB = Instance.new("BillboardGui")
-			sBB.Size = UDim2.fromOffset(180, 70)
-			sBB.StudsOffset = Vector3.new(0, 4.9, 0)
-			sBB.MaxDistance = 120
-			sBB.Parent = tPad
+			-- Clean 3D Arch Signboard mounted right on top of each Bay's Front Arch (ZERO overlapping Billboards!)
+			local signBoard = makePart({
+				Name = tier.Id .. "_ArchSign",
+				Size = Vector3.new(0.45, 2.3, 8.8),
+				CFrame = CFrame.new(basePos.X - 7.0, basePos.Y + pillarH + 1.15, basePos.Z),
+				Color = Color3.fromRGB(22, 24, 46),
+				Material = Enum.Material.SmoothPlastic,
+				CanCollide = false,
+				Parent = afkFolder,
+			})
+			makePart({
+				Name = tier.Id .. "_ArchSignFrame",
+				Size = Vector3.new(0.32, 2.6, 9.1),
+				CFrame = CFrame.new(basePos.X - 7.0, basePos.Y + pillarH + 1.15, basePos.Z),
+				Color = tier.AccentColor,
+				Material = Enum.Material.Neon,
+				CanCollide = false,
+				Parent = afkFolder,
+			})
 
-			local sFrame = Instance.new("Frame")
-			sFrame.Size = UDim2.fromScale(1, 1)
-			sFrame.BackgroundColor3 = Color3.fromRGB(22, 25, 44)
-			sFrame.BackgroundTransparency = 0.1
-			sFrame.Parent = sBB
-			local sfC = Instance.new("UICorner")
-			sfC.CornerRadius = UDim.new(0, 12)
-			sfC.Parent = sFrame
-			local sfS = Instance.new("UIStroke")
-			sfS.Color = tier.AccentColor
-			sfS.Thickness = 2.4
-			sfS.Parent = sFrame
+			local sGui = Instance.new("SurfaceGui")
+			sGui.Face = Enum.NormalId.Left
+			sGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+			sGui.PixelsPerStud = 42
+			sGui.LightInfluence = 0
+			sGui.Parent = signBoard
 
 			local nameL = Instance.new("TextLabel")
 			nameL.BackgroundTransparency = 1
-			nameL.Size = UDim2.new(1, -8, 0, 22)
-			nameL.Position = UDim2.fromOffset(4, 4)
+			nameL.Size = UDim2.new(1, -12, 0.44, 0)
+			nameL.Position = UDim2.fromOffset(6, 4)
 			nameL.Font = Enum.Font.GothamBlack
 			nameL.Text = tier.Name
 			nameL.TextColor3 = Color3.fromRGB(255, 255, 255)
 			nameL.TextScaled = true
-			nameL.Parent = sFrame
+			nameL.Parent = sGui
 
 			local rateL = Instance.new("TextLabel")
 			rateL.BackgroundTransparency = 1
-			rateL.Size = UDim2.new(1, -8, 0, 20)
-			rateL.Position = UDim2.fromOffset(4, 26)
+			rateL.Size = UDim2.new(1, -12, 0.30, 0)
+			rateL.Position = UDim2.new(0, 6, 0.45, 0)
 			rateL.Font = Enum.Font.GothamBlack
-			rateL.Text = string.format("⚡ +%d Skill / detik", tier.SkillPerSec)
+			rateL.Text = string.format("⚡ +%d Skill/detik  •  %s", tier.SkillPerSec, if tier.MinSkill == 0 then "GRATIS" else string.format("Min %d Skill", tier.MinSkill))
 			rateL.TextColor3 = tier.AccentColor
-			rateL.TextSize = 13
-			rateL.Parent = sFrame
+			rateL.TextScaled = true
+			rateL.Parent = sGui
 
 			local reqL = Instance.new("TextLabel")
 			reqL.BackgroundTransparency = 1
-			reqL.Size = UDim2.new(1, -8, 0, 18)
-			reqL.Position = UDim2.fromOffset(4, 47)
+			reqL.Size = UDim2.new(1, -12, 0.22, 0)
+			reqL.Position = UDim2.new(0, 6, 0.75, 0)
 			reqL.Font = Enum.Font.GothamBold
-			reqL.Text = if tier.MinSkill == 0 then "GRATIS (Semua Pemain)" else string.format("Min %d Skill", tier.MinSkill)
-			reqL.TextColor3 = Color3.fromRGB(215, 222, 245)
-			reqL.TextSize = 11
-			reqL.Parent = sFrame
+			reqL.Text = "Berdiri di pad untuk latihan AFK!"
+			reqL.TextColor3 = Color3.fromRGB(205, 214, 240)
+			reqL.TextScaled = true
+			reqL.Parent = sGui
 		end
 	end
 
@@ -3659,26 +5523,131 @@ local function loadProfile(player: Player): PlayerSaveData
 			profile.EquippedWing = saved.EquippedWing
 		end
 
-		if type(saved.OwnedPets) == "table" then
+		if type(saved.PetInventory) == "table" then
+			for _, entry in ipairs(saved.PetInventory) do
+				if type(entry) == "table" and type(entry.PetId) == "string" and BounceConfig.GetPetDef(entry.PetId) ~= nil then
+					local uid = if type(entry.Uid) == "string" and entry.Uid ~= "" then entry.Uid else nextPetUid()
+					local ev = if type(entry.Evolve) == "number" then math.clamp(math.floor(entry.Evolve), 0, BounceConfig.PET_MAX_EVOLVE) else 0
+					local ench = if type(entry.Enchant) == "string" and BounceConfig.GetPetEnchant(entry.Enchant) ~= nil then entry.Enchant else nil
+					table.insert(profile.PetInventory, { Uid = uid, PetId = entry.PetId, Evolve = ev, Enchant = ench })
+				end
+			end
+		elseif type(saved.OwnedPets) == "table" then
+			-- Migrate legacy OwnedPets/PetEvolves saves seamlessly into individual PetInventory instances!
+			local oldEvolves = if type(saved.PetEvolves) == "table" then saved.PetEvolves else {}
 			for id, val in pairs(saved.OwnedPets) do
-				if type(id) == "string" then
-					if type(val) == "number" and val > 0 then
-						profile.OwnedPets[id] = math.floor(val)
-					elseif val == true then
-						profile.OwnedPets[id] = 1
+				if type(id) == "string" and BounceConfig.GetPetDef(id) ~= nil then
+					local cnt = if type(val) == "number" then math.floor(val) elseif val == true then 1 else 0
+					local ev = if type(oldEvolves[id]) == "number" then math.clamp(math.floor(oldEvolves[id]), 0, BounceConfig.PET_MAX_EVOLVE) else 0
+					for _ = 1, math.min(cnt, 50) do
+						table.insert(profile.PetInventory, { Uid = nextPetUid(), PetId = id, Evolve = ev })
 					end
 				end
 			end
 		end
-		if type(saved.PetEvolves) == "table" then
-			for id, lvl in pairs(saved.PetEvolves) do
-				if type(id) == "string" and type(lvl) == "number" then
-					profile.PetEvolves[id] = math.clamp(math.floor(lvl), 0, BounceConfig.PET_MAX_EVOLVE)
+
+		if type(saved.HasExtraPetSlots) == "boolean" then
+			profile.HasExtraPetSlots = saved.HasExtraPetSlots
+		end
+		if type(saved.HasLuckyPass) == "boolean" then
+			profile.HasLuckyPass = saved.HasLuckyPass
+		end
+		if type(saved.HasSuperLuckyPass) == "boolean" then
+			profile.HasSuperLuckyPass = saved.HasSuperLuckyPass
+		end
+		if type(saved.LuckPotionMult) == "number" then
+			profile.LuckPotionMult = math.clamp(saved.LuckPotionMult, 1.0, 25.0)
+		end
+		if type(saved.LuckPotionEndsAt) == "number" then
+			profile.LuckPotionEndsAt = math.max(0, math.floor(saved.LuckPotionEndsAt))
+		end
+		if type(saved.GachaPity) == "number" then
+			profile.GachaPity = math.clamp(math.floor(saved.GachaPity), 0, BounceConfig.GACHA_PITY_MAX)
+		end
+		if type(saved.GachaTickets) == "number" then
+			profile.GachaTickets = math.max(0, math.floor(saved.GachaTickets))
+		end
+		if type(saved.FreeGachaNextTime) == "number" then
+			profile.FreeGachaNextTime = math.max(0, math.floor(saved.FreeGachaNextTime))
+		end
+		if type(saved.RedeemedCodes) == "table" then
+			for k, v in pairs(saved.RedeemedCodes) do
+				if type(k) == "string" and v == true then
+					profile.RedeemedCodes[k] = true
 				end
 			end
 		end
-		if type(saved.EquippedPet) == "string" and (profile.OwnedPets[saved.EquippedPet] or 0) > 0 then
-			profile.EquippedPet = saved.EquippedPet
+		if type(saved.DiscoveredPets) == "table" then
+			for k, v in pairs(saved.DiscoveredPets) do
+				if type(k) == "string" and v == true then
+					profile.DiscoveredPets[k] = true
+				end
+			end
+		end
+		for _, inst in ipairs(profile.PetInventory) do
+			profile.DiscoveredPets[inst.PetId] = true
+		end
+		if type(saved.LastDailyWheelDay) == "number" then
+			profile.LastDailyWheelDay = math.max(0, math.floor(saved.LastDailyWheelDay))
+		end
+		if type(saved.WheelSpins) == "number" then
+			profile.WheelSpins = math.max(0, math.floor(saved.WheelSpins))
+		end
+		if type(saved.SeasonXP) == "number" then
+			profile.SeasonXP = math.max(0, math.floor(saved.SeasonXP))
+		end
+		if type(saved.HasSeasonPremium) == "boolean" then
+			profile.HasSeasonPremium = saved.HasSeasonPremium
+		end
+		if type(saved.ClaimedSeasonFree) == "table" then
+			for k, v in pairs(saved.ClaimedSeasonFree) do
+				if type(k) == "string" and v == true then
+					profile.ClaimedSeasonFree[k] = true
+				end
+			end
+		end
+		if type(saved.ClaimedSeasonPrem) == "table" then
+			for k, v in pairs(saved.ClaimedSeasonPrem) do
+				if type(k) == "string" and v == true then
+					profile.ClaimedSeasonPrem[k] = true
+				end
+			end
+		end
+		if type(saved.HasTripleHatch) == "boolean" then
+			profile.HasTripleHatch = saved.HasTripleHatch
+		end
+		if type(saved.HasAutoHatch) == "boolean" then
+			profile.HasAutoHatch = saved.HasAutoHatch
+		end
+		if type(saved.HasVipArena) == "boolean" then
+			profile.HasVipArena = saved.HasVipArena
+		end
+		if type(saved.OwnedTrails) == "table" then
+			for k, v in pairs(saved.OwnedTrails) do
+				if type(k) == "string" and v == true then
+					profile.OwnedTrails[k] = true
+				end
+			end
+		end
+		profile.OwnedTrails.Trail_None = true
+		if type(saved.EquippedTrail) == "string" and profile.OwnedTrails[saved.EquippedTrail] then
+			profile.EquippedTrail = saved.EquippedTrail
+		end
+		if type(saved.TutorialCompleted) == "boolean" then
+			profile.TutorialCompleted = saved.TutorialCompleted
+		end
+
+		if type(saved.EquippedPetUids) == "table" then
+			local validUids: { [string]: boolean } = {}
+			for _, inst in ipairs(profile.PetInventory) do
+				validUids[inst.Uid] = true
+			end
+			local maxSlots = getMaxPetSlots(profile)
+			for _, uid in ipairs(saved.EquippedPetUids) do
+				if type(uid) == "string" and validUids[uid] and #profile.EquippedPetUids < maxSlots then
+					table.insert(profile.EquippedPetUids, uid)
+				end
+			end
 		end
 
 		if type(saved.JumpSkill) == "number" then
@@ -3759,6 +5728,62 @@ local function loadProfile(player: Player): PlayerSaveData
 			profile.HasVIP = true
 		end
 	end
+	if BounceConfig.MONETIZATION.ExtraPetSlotsPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.ExtraPetSlotsPassId)
+		end)
+		if okPass and owns then
+			profile.HasExtraPetSlots = true
+		end
+	end
+	if BounceConfig.MONETIZATION.LuckyPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.LuckyPassId)
+		end)
+		if okPass and owns then
+			profile.HasLuckyPass = true
+		end
+	end
+	if BounceConfig.MONETIZATION.SuperLuckyPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.SuperLuckyPassId)
+		end)
+		if okPass and owns then
+			profile.HasSuperLuckyPass = true
+		end
+	end
+	if BounceConfig.MONETIZATION.SeasonPremiumPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.SeasonPremiumPassId)
+		end)
+		if okPass and owns then
+			profile.HasSeasonPremium = true
+		end
+	end
+	if BounceConfig.MONETIZATION.TripleHatchPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.TripleHatchPassId)
+		end)
+		if okPass and owns then
+			profile.HasTripleHatch = true
+		end
+	end
+	if BounceConfig.MONETIZATION.AutoHatchPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.AutoHatchPassId)
+		end)
+		if okPass and owns then
+			profile.HasAutoHatch = true
+		end
+	end
+	if BounceConfig.MONETIZATION.VipArenaPassId > 0 then
+		local okPass, owns = pcall(function()
+			return MarketplaceService:UserOwnsGamePassAsync(player.UserId, BounceConfig.MONETIZATION.VipArenaPassId)
+		end)
+		if okPass and owns then
+			profile.HasVipArena = true
+		end
+	end
 
 	return profile
 end
@@ -3782,8 +5807,113 @@ end
 -- Initialize world & remotes
 ensureBaseplate()
 -- Populate ReplicatedStorage BedModels / PropModels / EnvModels FIRST so Lobby 3D Shops, Trees & Displays load immediately!
-local updateStatsRemote, setBouncingRemote, unlockEndingRemote, afkTrainRemote, monetizationEvent, getProfileFunc, finishRunFunc, buyOrEquipBedFunc, rebirthFunc, adminActionFunc, claimDailyLoginFunc, claimDailyMissionFunc, requestMonetizationFunc, hatchEggFunc, equipPetFunc, evolvePetFunc = ensureRemotes()
+local updateStatsRemote, setBouncingRemote, unlockEndingRemote, afkTrainRemote, monetizationEvent, getProfileFunc, finishRunFunc, buyOrEquipBedFunc, rebirthFunc, adminActionFunc, claimDailyLoginFunc, claimDailyMissionFunc, requestMonetizationFunc, hatchEggFunc, equipPetFunc, evolvePetFunc, gachaSpinFunc = ensureRemotes()
 local bounceBed = ensureBounceBed()
+
+local function refreshOverheadTitle(player: Player, profile: PlayerSaveData): ()
+	local char = player.Character
+	if not char then
+		return
+	end
+	local head = char:FindFirstChild("Head")
+	if not head or not head:IsA("BasePart") then
+		return
+	end
+	local hasRainbow = false
+	for _, inst in ipairs(profile.PetInventory) do
+		if inst.Evolve >= 2 then
+			hasRainbow = true
+			break
+		end
+	end
+	local titleText, titleCol = BounceConfig.GetOverheadTitle(profile.BestHeight, profile.Rebirths, profile.HasVIP, hasRainbow)
+
+	local bb = head:FindFirstChild("OverheadRankTag")
+	if not bb or not bb:IsA("BillboardGui") then
+		local newBB = Instance.new("BillboardGui")
+		newBB.Name = "OverheadRankTag"
+		newBB.Size = UDim2.new(6.8, 0, 2.0, 0)
+		newBB.StudsOffset = Vector3.new(0, 2.55, 0)
+		newBB.MaxDistance = 58
+		newBB.AlwaysOnTop = false
+		newBB.LightInfluence = 0
+		newBB.Parent = head
+
+		local bg = Instance.new("Frame")
+		bg.Name = "Bg"
+		bg.Size = UDim2.fromScale(1, 1)
+		bg.BackgroundColor3 = Color3.fromRGB(22, 18, 46)
+		bg.BackgroundTransparency = 0.14
+		bg.Parent = newBB
+		local cr = Instance.new("UICorner")
+		cr.CornerRadius = UDim.new(0.28, 0)
+		cr.Parent = bg
+		local st = Instance.new("UIStroke")
+		st.Name = "Border"
+		st.Color = titleCol
+		st.Thickness = 2.0
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = bg
+
+		local tLbl = Instance.new("TextLabel")
+		tLbl.Name = "TitleLabel"
+		tLbl.BackgroundTransparency = 1
+		tLbl.Position = UDim2.fromScale(0.05, 0.06)
+		tLbl.Size = UDim2.fromScale(0.90, 0.50)
+		tLbl.Font = Enum.Font.GothamBlack
+		tLbl.TextScaled = true
+		tLbl.Parent = bg
+
+		local sLbl = Instance.new("TextLabel")
+		sLbl.Name = "StatLabel"
+		sLbl.BackgroundTransparency = 1
+		sLbl.Position = UDim2.fromScale(0.05, 0.54)
+		sLbl.Size = UDim2.fromScale(0.90, 0.40)
+		sLbl.Font = Enum.Font.GothamBold
+		sLbl.TextColor3 = Color3.fromRGB(235, 240, 255)
+		sLbl.TextScaled = true
+		sLbl.Parent = bg
+		bb = newBB
+	end
+
+	local bg = bb:FindFirstChild("Bg")
+	if bg then
+		local tLbl = bg:FindFirstChild("TitleLabel")
+		local sLbl = bg:FindFirstChild("StatLabel")
+		local st = bg:FindFirstChild("Border")
+		if tLbl and tLbl:IsA("TextLabel") then
+			tLbl.Text = titleText
+			tLbl.TextColor3 = titleCol
+		end
+		if sLbl and sLbl:IsA("TextLabel") then
+			sLbl.Text = string.format("🚀 %dm  •  %s", math.floor(profile.BestHeight), player.DisplayName)
+		end
+		if st and st:IsA("UIStroke") then
+			st.Color = titleCol
+		end
+	end
+end
+
+local function refreshAllFriendCounts(): ()
+	local allPlayers = Players:GetPlayers()
+	for _, p in ipairs(allPlayers) do
+		local cnt = 0
+		for _, other in ipairs(allPlayers) do
+			if other ~= p then
+				local ok, isFr = pcall(function()
+					return p:IsFriendsWith(other.UserId)
+				end)
+				if ok and isFr then
+					cnt += 1
+				end
+			end
+		end
+		playerFriendCounts[p] = math.min(cnt, BounceConfig.FRIEND_BOOST_MAX_FRIENDS)
+		if retentionEventRemote then
+			retentionEventRemote:FireClient(p, "FriendBoost", playerFriendCounts[p])
+		end
+	end
+end
 
 local function updateLeaderstats(player: Player, profile: PlayerSaveData): ()
 	local leaderstats = player:FindFirstChild("leaderstats")
@@ -3802,11 +5932,22 @@ local function updateLeaderstats(player: Player, profile: PlayerSaveData): ()
 	if coinsVal and coinsVal:IsA("IntValue") then
 		coinsVal.Value = profile.Coins
 	end
+	refreshOverheadTitle(player, profile)
 end
 
 local function onPlayerAdded(player: Player): ()
+	-- Lock camera zoom so players can NEVER zoom out past the valley hills/map perimeter!
+	player.CameraMaxZoomDistance = 24
+	player.CameraMinZoomDistance = 4
+	pcall(function()
+		player.DevCameraOcclusionMode = Enum.DevCameraOcclusionMode.Zoom
+	end)
+
 	local profile = loadProfile(player)
 	playerProfiles[player] = profile
+	playerSessionStart[player] = os.time()
+	playerPlaytimeBonusSec[player] = 0
+	playerClaimedPlaytime[player] = {}
 
 	-- Stage 4 Leaderstats: BestHeight, Skill & Coins
 	local leaderstats = Instance.new("Folder")
@@ -3863,6 +6004,7 @@ local function onPlayerAdded(player: Player): ()
 					sp.SparkleColor = Color3.fromRGB(255, 215, 75)
 					sp.Parent = hrp
 				end
+				refreshOverheadTitle(player, profile)
 			end
 		end
 	end
@@ -3871,6 +6013,7 @@ local function onPlayerAdded(player: Player): ()
 	if player.Character then
 		task.spawn(placeAtLobbySpawn, player.Character)
 	end
+	task.spawn(refreshAllFriendCounts)
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -3881,8 +6024,15 @@ end
 Players.PlayerRemoving:Connect(function(player: Player)
 	saveProfile(player)
 	playerProfiles[player] = nil
+	playerFriendCounts[player] = nil
+	playerSessionStart[player] = nil
+	playerPlaytimeBonusSec[player] = nil
+	playerClaimedPlaytime[player] = nil
+	merchantBoughtByPlayer[player] = nil
+	tournamentScores[player] = nil
 	lastFinishTime[player] = nil
 	activeAfkTrainer[player] = nil
+	task.spawn(refreshAllFriendCounts)
 end)
 
 -- Server-authoritative AFK Training handler & 1-second skill grant loop
@@ -3906,6 +6056,8 @@ afkTrainRemote.OnServerEvent:Connect(function(player: Player, trainerId: unknown
 	activeAfkTrainer[player] = tier.Id
 end)
 
+local afkStreakSeconds: { [Player]: number } = {}
+
 task.spawn(function()
 	while true do
 		task.wait(1.0)
@@ -3913,6 +6065,12 @@ task.spawn(function()
 		local afkFolder = if lobbyWorld then lobbyWorld:FindFirstChild("AfkTrainingStations") else nil
 		if not afkFolder then
 			continue
+		end
+
+		for plr in pairs(afkStreakSeconds) do
+			if not activeAfkTrainer[plr] then
+				afkStreakSeconds[plr] = nil
+			end
 		end
 
 		for player, trainerId in pairs(activeAfkTrainer) do
@@ -3924,21 +6082,25 @@ task.spawn(function()
 
 			if not profile or not tier or not hrp or not hrp:IsA("BasePart") or not pad or not pad:IsA("BasePart") then
 				activeAfkTrainer[player] = nil
+				afkStreakSeconds[player] = nil
 				continue
 			end
 
 			local dist = (Vector3.new(hrp.Position.X, 0, hrp.Position.Z) - Vector3.new(pad.Position.X, 0, pad.Position.Z)).Magnitude
 			if dist > 9.5 or profile.JumpSkill < tier.MinSkill then
 				activeAfkTrainer[player] = nil
+				afkStreakSeconds[player] = nil
 				continue
 			end
 
-			local gainedSkill = if profile.HasVIP
-				then math.ceil(tier.SkillPerSec * 1.15)
-				else tier.SkillPerSec
+			local streakSec = (afkStreakSeconds[player] or 0) + 1
+			afkStreakSeconds[player] = streakSec
+			local streakMult = if streakSec >= 50 then 2.0 elseif streakSec >= 25 then 1.5 elseif streakSec >= 10 then 1.25 else 1.0
+			local vipMult = if profile.HasVIP then 1.15 else 1.0
+			local gainedSkill = math.max(1, math.ceil(tier.SkillPerSec * streakMult * vipMult))
 			profile.JumpSkill += gainedSkill
 			updateLeaderstats(player, profile)
-			afkTrainRemote:FireClient(player, profile.JumpSkill, gainedSkill, tier.Name)
+			afkTrainRemote:FireClient(player, profile.JumpSkill, gainedSkill, tier.Name, streakMult, streakSec)
 		end
 	end
 end)
@@ -3959,6 +6121,9 @@ updateStatsRemote.OnServerEvent:Connect(function(player: Player, reportedBest: u
 		return
 	end
 	local clampedBest = math.clamp(math.floor(reportedBest), 0, BounceConfig.MAX_HEIGHT_METERS)
+	if tournamentActive and clampedBest > (tournamentScores[player] or 0) then
+		tournamentScores[player] = clampedBest
+	end
 	if clampedBest > profile.BestHeight then
 		profile.BestHeight = clampedBest
 		updateLeaderstats(player, profile)
@@ -4006,6 +6171,53 @@ adminActionFunc.OnServerInvoke = function(player: Player, action: unknown)
 	elseif action == "AddCoins500k" then
 		profile.Coins += 500000
 		msg = "+500.000 Coins!"
+	elseif action == "AddGachaTickets" then
+		profile.GachaTickets += 5
+		profile.FreeGachaNextTime = 0
+		msg = "+5 Tiket Gacha Gratis + Cooldown Direset!"
+	elseif action == "MegaLuckBoost" then
+		profile.LuckPotionMult = 10.0
+		profile.LuckPotionEndsAt = os.time() + 300
+		msg = "🍀 MEGA LUCK x10 AKTIF (5 Menit)!"
+	elseif action == "AddPlaytime15m" then
+		playerPlaytimeBonusSec[player] = (playerPlaytimeBonusSec[player] or 0) + 900
+		msg = "⏱️ +15 Menit Playtime ditambahkan (Cek Hadiah Playtime!)"
+	elseif action == "TriggerServerEvent" then
+		serverEventCycleIdx = (serverEventCycleIdx % #BounceConfig.SERVER_EVENTS) + 1
+		activeServerEvent = BounceConfig.SERVER_EVENTS[serverEventCycleIdx]
+		serverEventEndsAt = os.time() + BounceConfig.SERVER_EVENT_DURATION_SEC
+		nextServerEventAt = serverEventEndsAt + BounceConfig.SERVER_EVENT_INTERVAL_SEC
+		if retentionEventRemote and activeServerEvent then
+			retentionEventRemote:FireAllClients("ServerEvent", {
+				Active = true,
+				Id = activeServerEvent.Id,
+				Name = activeServerEvent.Name,
+				Banner = activeServerEvent.Banner,
+				Color = activeServerEvent.Color,
+				CoinMult = activeServerEvent.CoinMult,
+				LuckMult = activeServerEvent.LuckMult,
+				PowerMult = activeServerEvent.PowerMult,
+				EndsAt = serverEventEndsAt,
+				NextAt = nextServerEventAt,
+			})
+		end
+		msg = "⚡ Event Server: " .. (if activeServerEvent then activeServerEvent.Name else "AKTIF!")
+	elseif action == "AddSeasonXP" then
+		profile.SeasonXP += 1500
+		msg = "🎫 +1.500 Season Pass XP ditambahkan!"
+	elseif action == "TestGlobalFlex" then
+		broadcastGlobalFlex(player.DisplayName, "🔥 " .. player.DisplayName .. " BARU SAJA DAPAT 🌈 RAINBOW DEWA KASUR (0.01%)!!", Color3.fromRGB(255, 86, 215))
+		msg = "📢 Global Flex dikirim ke seluruh server!"
+	elseif action == "SpawnMerchant" then
+		if triggerMerchantNowFn then
+			triggerMerchantNowFn()
+		end
+		msg = "🔮 Pedagang Misterius muncul di Lobby!"
+	elseif action == "StartTournament" then
+		if triggerTournamentNowFn then
+			triggerTournamentNowFn()
+		end
+		msg = "🏁 BOING TOURNAMENT 60 Detik dimulai!"
 	elseif action == "AddSkill500" then
 		profile.JumpSkill += 500
 		msg = "+500 Skill Loncat!"
@@ -4026,12 +6238,16 @@ adminActionFunc.OnServerInvoke = function(player: Player, action: unknown)
 			profile.OwnedWings[t.Id] = true
 		end
 		for _, p in ipairs(BounceConfig.PETS) do
-			profile.OwnedPets[p.Id] = math.max(profile.OwnedPets[p.Id] or 0, 3)
+			for _ = 1, 3 do
+				table.insert(profile.PetInventory, { Uid = nextPetUid(), PetId = p.Id, Evolve = 0 })
+			end
 		end
 		msg = "Semua Kasur, Sepatu, Sayap & 3x Pet terbuka!"
 	elseif action == "GivePetCopies" then
 		for _, p in ipairs(BounceConfig.PETS) do
-			profile.OwnedPets[p.Id] = (profile.OwnedPets[p.Id] or 0) + 3
+			for _ = 1, 3 do
+				table.insert(profile.PetInventory, { Uid = nextPetUid(), PetId = p.Id, Evolve = 0 })
+			end
 		end
 		msg = "+3x Semua Pet ditambahkan (Siap Tes Evolve!)"
 	elseif action == "ResetAll" then
@@ -4063,7 +6279,8 @@ finishRunFunc.OnServerInvoke = function(
 	skyCoins: unknown,
 	endingId: unknown,
 	runPerfects: unknown,
-	fireSurviveSec: unknown
+	fireSurviveSec: unknown,
+	inVipArenaArg: unknown
 )
 	local profile = playerProfiles[player]
 	if not profile then
@@ -4092,9 +6309,24 @@ finishRunFunc.OnServerInvoke = function(
 		then math.clamp(math.floor(fireSurviveSec), 0, 600)
 		else 0
 
+	if tournamentActive and safeAlt > (tournamentScores[player] or 0) then
+		tournamentScores[player] = safeAlt
+	end
 	if safeAlt > profile.BestHeight then
 		profile.BestHeight = safeAlt
+		if globalHeightStore then
+			task.spawn(function()
+				pcall(function()
+					globalHeightStore:SetAsync(tostring(player.UserId) .. "|" .. player.DisplayName, math.floor(safeAlt))
+				end)
+			end)
+		end
 	end
+
+	-- Grant Season Pass XP on every jump run! (2x Season XP in VIP Cosmic Arena!)
+	local isVipRun = (inVipArenaArg == true and profile.HasVipArena == true)
+	local gainedSeasonXP = math.max(15, math.floor(safeAlt / 12) + safePerfects * 12) * (if isVipRun then 2 else 1)
+	profile.SeasonXP += gainedSeasonXP
 
 	if typeof(endingId) == "string" and BounceConfig.ENDINGS[endingId] ~= nil then
 		profile.UnlockedEndings[endingId] = true
@@ -4125,16 +6357,17 @@ finishRunFunc.OnServerInvoke = function(
 
 	local bedTier = BounceConfig.GetBedTier(profile.EquippedBed)
 	local wingTier = BounceConfig.GetWingTier(profile.EquippedWing)
-	local petDef = if profile.EquippedPet ~= "" then BounceConfig.GetPetDef(profile.EquippedPet) else nil
-	local petEvolveMult = if petDef then BounceConfig.GetPetEvolveMultiplier(profile.PetEvolves[petDef.Id] or 0) else 1.0
-	local petCoinMult = if petDef then (petDef.CoinMult * petEvolveMult) else 1.0
+	local _, petCoinMult = getEquippedPetBonuses(profile)
 	local rebirthMult = 1.0 + (profile.Rebirths * 0.25)
 	local passMult = if profile.HasDoubleCoins then 2.0 else 1.0
 	local vipMult = if profile.HasVIP then 1.2 else 1.0
-	-- Balanced progression coin formula: rewarding early runs + smooth mid/late scaling!
+	local _, _, indexCoinBonus = computeIndexBonuses(profile)
+	local friendCoinBonus = math.min(playerFriendCounts[player] or 0, BounceConfig.FRIEND_BOOST_MAX_FRIENDS) * BounceConfig.FRIEND_BOOST_COIN_PER_FRIEND
+	local evCoinMult = if activeServerEvent and os.time() < serverEventEndsAt then activeServerEvent.CoinMult else 1.0
+	local vipArenaCoinMult = if isVipRun then BounceConfig.VIP_ARENA_COIN_MULT else 1.0
 	local starterBonus = if safeAlt >= 15 then 15 else 0
 	local baseCoins = math.floor(safeAlt / 8) + math.floor(safeCombo * 2.2) + math.floor(safeSkyCoins * 0.85) + starterBonus
-	local finalCoins = math.floor(baseCoins * bedTier.CoinMultiplier * wingTier.CoinMult * petCoinMult * rebirthMult * passMult * vipMult + 0.5)
+	local finalCoins = math.floor(baseCoins * bedTier.CoinMultiplier * wingTier.CoinMult * petCoinMult * rebirthMult * passMult * vipMult * (1.0 + indexCoinBonus + friendCoinBonus) * evCoinMult * vipArenaCoinMult + 0.5)
 
 	if finalCoins > 0 then
 		profile.Coins += finalCoins
@@ -4293,6 +6526,101 @@ requestMonetizationFunc.OnServerInvoke = function(player: Player, productKey: un
 			return true, "👑 [Studio Test] VIP Aura Emas & Bonus AKTIF!", profile
 		end
 		return false, "Set VipPassId di BounceConfig sebelum publish!", profile
+	elseif productKey == "ExtraPetSlots" then
+		if profile.HasExtraPetSlots then
+			return true, "+2 Slot Pet sudah aktif! (Maks 5 Pet)", profile
+		end
+		if mon.ExtraPetSlotsPassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, mon.ExtraPetSlotsPassId)
+			return false, "Membuka jendela pembelian +2 Slot Pet...", profile
+		elseif RunService:IsStudio() then
+			profile.HasExtraPetSlots = true
+			return true, "🐾 [Studio Test] +2 Slot Pet AKTIF! (Sekarang bisa pakai 5 Pet!)", profile
+		end
+		return false, "Set ExtraPetSlotsPassId di BounceConfig sebelum publish!", profile
+	elseif productKey == "LuckyPass" then
+		if profile.HasLuckyPass then
+			return true, "🍀 Lucky Pass x2 Permanen sudah aktif!", profile
+		end
+		if mon.LuckyPassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, mon.LuckyPassId)
+			return false, "Membuka jendela pembelian Lucky Pass...", profile
+		elseif RunService:IsStudio() then
+			profile.HasLuckyPass = true
+			return true, "🍀 [Studio Test] LUCKY PASS x2 PERMANEN AKTIF!", profile
+		end
+		return false, "Set LuckyPassId di BounceConfig sebelum publish!", profile
+	elseif productKey == "SuperLuckyPass" then
+		if profile.HasSuperLuckyPass then
+			return true, "🌟 Super Lucky Pass x4 Permanen sudah aktif!", profile
+		end
+		if mon.SuperLuckyPassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, mon.SuperLuckyPassId)
+			return false, "Membuka jendela pembelian Super Lucky Pass...", profile
+		elseif RunService:IsStudio() then
+			profile.HasSuperLuckyPass = true
+			return true, "🌟 [Studio Test] SUPER LUCKY PASS x4 PERMANEN AKTIF!", profile
+		end
+		return false, "Set SuperLuckyPassId di BounceConfig sebelum publish!", profile
+	elseif productKey == "LuckPotionCoin" then
+		if profile.Coins < mon.CoinLuckPotionCost then
+			return false, string.format("Koin kurang! Butuh %d Coins.", mon.CoinLuckPotionCost), profile
+		end
+		profile.Coins -= mon.CoinLuckPotionCost
+		local now = os.time()
+		local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+		profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, 2.0)
+		profile.LuckPotionEndsAt = baseEnd + mon.LuckPotionDurationSec
+		updateLeaderstats(player, profile)
+		return true, "🍀 Ramuan Luck x2 aktif (+10 Menit)!", profile
+	elseif productKey == "MegaLuckPotion" then
+		if mon.MegaLuckPotionProductId > 0 then
+			MarketplaceService:PromptProductPurchase(player, mon.MegaLuckPotionProductId)
+			return false, "Membuka jendela pembelian Mega Luck x5 (R$ 39)...", profile
+		elseif RunService:IsStudio() then
+			local now = os.time()
+			local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+			profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, 5.0)
+			profile.LuckPotionEndsAt = baseEnd + mon.LuckPotionDurationSec
+			return true, "🍀 [Studio Test] MEGA LUCK x5 AKTIF (+10 Menit)!", profile
+		end
+		return false, "Set MegaLuckPotionProductId di BounceConfig sebelum publish!", profile
+	elseif productKey == "TripleHatch" then
+		if profile.HasTripleHatch then
+			return true, "🥚 Triple-Hatch (3x Telur) sudah aktif!", profile
+		end
+		if mon.TripleHatchPassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, mon.TripleHatchPassId)
+			return false, "Membuka pembelian Triple-Hatch Pass...", profile
+		elseif RunService:IsStudio() then
+			profile.HasTripleHatch = true
+			return true, "🔥 [Studio Test] TRIPLE-HATCH (3x TELUR) AKTIF!", profile
+		end
+		return false, "Set TripleHatchPassId di BounceConfig sebelum publish!", profile
+	elseif productKey == "AutoHatch" then
+		if profile.HasAutoHatch then
+			return true, "🤖 Auto-Hatch sudah aktif!", profile
+		end
+		if mon.AutoHatchPassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, mon.AutoHatchPassId)
+			return false, "Membuka pembelian Auto-Hatch Pass...", profile
+		elseif RunService:IsStudio() then
+			profile.HasAutoHatch = true
+			return true, "🤖 [Studio Test] AUTO-HATCH PERMANEN AKTIF!", profile
+		end
+		return false, "Set AutoHatchPassId di BounceConfig sebelum publish!", profile
+	elseif productKey == "VipArena" then
+		if profile.HasVipArena then
+			return true, "💎 Arena Sultan VIP sudah terbuka!", profile
+		end
+		if mon.VipArenaPassId > 0 then
+			MarketplaceService:PromptGamePassPurchase(player, mon.VipArenaPassId)
+			return false, "Membuka pembelian Akses Arena Sultan VIP (R$ 299)...", profile
+		elseif RunService:IsStudio() then
+			profile.HasVipArena = true
+			return true, "💎 [Studio Test] ARENA SULTAN VIP TERBUKA! (Koin x3 & Power x1.5!)", profile
+		end
+		return false, "Set VipArenaPassId di BounceConfig sebelum publish!", profile
 	elseif productKey == "Revive" then
 		if mon.ReviveProductId > 0 then
 			MarketplaceService:PromptProductPurchase(player, mon.ReviveProductId)
@@ -4335,6 +6663,27 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player: Playe
 			applyVipCharacterAura(player.Character, true)
 		end
 		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.ExtraPetSlotsPassId then
+		profile.HasExtraPetSlots = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.LuckyPassId then
+		profile.HasLuckyPass = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.SuperLuckyPassId then
+		profile.HasSuperLuckyPass = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.SeasonPremiumPassId then
+		profile.HasSeasonPremium = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.TripleHatchPassId then
+		profile.HasTripleHatch = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.AutoHatchPassId then
+		profile.HasAutoHatch = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
+	elseif passId == BounceConfig.MONETIZATION.VipArenaPassId then
+		profile.HasVipArena = true
+		monetizationEvent:FireClient(player, "PassGranted", profile)
 	end
 end)
 
@@ -4362,7 +6711,19 @@ rebirthFunc.OnServerInvoke = function(player: Player)
 	return true, string.format("REBIRTH #%d! Dunia: %s (+%d%% Koin & +%d%% Power!)", profile.Rebirths, dreamName, profile.Rebirths * 25, profile.Rebirths * 15), profile
 end
 
--- Server-validated Permanent Gear Shop (Handles Beds, Shoes & Wings!)
+-- Server-validated Permanent Gear Shop (Handles Beds, Shoes & Wings — STRICT SEQUENTIAL ORDER!)
+local function getPrevRequiredTier(tiers: { { Id: string, Name: string } }, itemId: string): { Id: string, Name: string }?
+	for i, t in ipairs(tiers) do
+		if t.Id == itemId then
+			if i > 1 then
+				return tiers[i - 1]
+			end
+			return nil
+		end
+	end
+	return nil
+end
+
 buyOrEquipBedFunc.OnServerInvoke = function(player: Player, itemId: unknown, category: unknown)
 	local profile = playerProfiles[player]
 	if not profile or typeof(itemId) ~= "string" then
@@ -4380,6 +6741,10 @@ buyOrEquipBedFunc.OnServerInvoke = function(player: Player, itemId: unknown, cat
 			profile.EquippedShoe = itemId
 			return true, string.format("%s dipakai!", tier.Name), profile
 		end
+		local prevShoe = getPrevRequiredTier(BounceConfig.SHOE_TIERS :: any, itemId)
+		if prevShoe and not profile.OwnedShoes[prevShoe.Id] then
+			return false, string.format("🔒 Beli %s dulu secara urut!", prevShoe.Name), profile
+		end
 		if profile.Coins < tier.Cost then
 			return false, string.format("Koin kurang! Butuh %d Coins.", tier.Cost), profile
 		end
@@ -4396,6 +6761,10 @@ buyOrEquipBedFunc.OnServerInvoke = function(player: Player, itemId: unknown, cat
 		if profile.OwnedWings[itemId] then
 			profile.EquippedWing = itemId
 			return true, string.format("%s dipakai!", tier.Name), profile
+		end
+		local prevWing = getPrevRequiredTier(BounceConfig.WING_TIERS :: any, itemId)
+		if prevWing and not profile.OwnedWings[prevWing.Id] then
+			return false, string.format("🔒 Beli %s dulu secara urut!", prevWing.Name), profile
 		end
 		if profile.Coins < tier.Cost then
 			return false, string.format("Koin kurang! Butuh %d Coins.", tier.Cost), profile
@@ -4417,6 +6786,11 @@ buyOrEquipBedFunc.OnServerInvoke = function(player: Player, itemId: unknown, cat
 		return true, string.format("%s dipakai!", tier.Name), profile
 	end
 
+	local prevBed = getPrevRequiredTier(BounceConfig.BED_TIERS :: any, itemId)
+	if prevBed and not profile.OwnedBeds[prevBed.Id] then
+		return false, string.format("🔒 Beli %s dulu secara urut!", prevBed.Name), profile
+	end
+
 	if profile.Coins < tier.Cost then
 		return false, string.format("Koin kurang! Butuh %d Coins.", tier.Cost), profile
 	end
@@ -4434,154 +6808,1761 @@ end
 -- =============================================================================
 local eggRng = Random.new()
 
-local function rollAndGrantEggPet(player: Player, profile: PlayerSaveData, eggId: string): (BounceConfig.PetDef?, boolean)
-	local pool: { BounceConfig.PetDef } = {}
+local function rollAndGrantEggPet(player: Player, profile: PlayerSaveData, eggId: string, autoDeleteCommon: boolean?): (BounceConfig.PetDef?, boolean, number, boolean)
+	local luckMult = getPlayerLuckMultiplier(profile)
+	local prizes = BounceConfig.GetEggPrizeTable(eggId, luckMult)
 	local totalWeight = 0
-	for _, p in ipairs(BounceConfig.PETS) do
-		if p.EggId == eggId then
-			table.insert(pool, p)
-			totalWeight += p.Weight
-		end
+	for _, entry in ipairs(prizes) do
+		totalWeight += entry.Weight
 	end
-	if #pool == 0 or totalWeight <= 0 then
-		return nil, false
+	if #prizes == 0 or totalWeight <= 0 then
+		return nil, false, 0, false
 	end
 
 	local roll = eggRng:NextNumber(0, totalWeight)
 	local acc = 0
-	local chosen = pool[#pool]
-	for _, p in ipairs(pool) do
-		acc += p.Weight
+	local chosenEntry = prizes[#prizes]
+	for _, entry in ipairs(prizes) do
+		acc += entry.Weight
 		if roll <= acc then
-			chosen = p
+			chosenEntry = entry
 			break
 		end
 	end
 
-	local prevCount = profile.OwnedPets[chosen.Id] or 0
-	local isDuplicate = prevCount > 0
-	profile.OwnedPets[chosen.Id] = prevCount + 1
+	local chosen = BounceConfig.GetPetDef(chosenEntry.PetId)
+	if not chosen then
+		return nil, false, 0, false
+	end
 
-	-- Auto-equip if player has no pet or newly hatched pet is stronger!
-	local curPet = if profile.EquippedPet ~= "" then BounceConfig.GetPetDef(profile.EquippedPet) else nil
-	if not curPet or chosen.PowerMult > curPet.PowerMult then
-		profile.EquippedPet = chosen.Id
+	profile.DiscoveredPets[chosen.Id] = true
+
+	-- Auto-Delete COMMON / RARE (only if Normal Evolve == 0) -> instant +35 Coins refund!
+	if autoDeleteCommon == true and chosenEntry.Evolve == 0 and (chosen.Rarity == "COMMON" or chosen.Rarity == "RARE") then
+		profile.Coins += 35
+		updateLeaderstats(player, profile)
+		return chosen, true, 0, true
+	end
+
+	local hasBefore = false
+	for _, inst in ipairs(profile.PetInventory) do
+		if inst.PetId == chosen.Id and inst.Evolve == chosenEntry.Evolve then
+			hasBefore = true
+			break
+		end
+	end
+	local newInst: PetInstance = { Uid = nextPetUid(), PetId = chosen.Id, Evolve = chosenEntry.Evolve }
+	table.insert(profile.PetInventory, newInst)
+
+	-- Auto-equip if there's an open pet slot!
+	if #profile.EquippedPetUids < getMaxPetSlots(profile) then
+		table.insert(profile.EquippedPetUids, newInst.Uid)
 	end
 	updateLeaderstats(player, profile)
-	return chosen, isDuplicate
+
+	-- 📢 GLOBAL SERVER FLEX ANNOUNCEMENT for LEGENDARY / MYTHIC / GOLDEN / RAINBOW hatches!
+	if chosenEntry.Evolve >= 2 or chosenEntry.Evolve == 1 or chosen.Rarity == "MYTHIC" or chosen.Rarity == "LEGENDARY" then
+		local evTag = BounceConfig.GetPetEvolveLabel(chosenEntry.Evolve)
+		local pLabel = if evTag ~= "" then (evTag .. " " .. chosen.Name) else chosen.Name
+		local pctTag = if chosenEntry.Percent < 1 then string.format(" (%.2f%%!)", chosenEntry.Percent) else ""
+		local fCol = if chosenEntry.Evolve >= 2
+			then Color3.fromRGB(255, 82, 225)
+			elseif chosen.Rarity == "MYTHIC" then Color3.fromRGB(255, 68, 188)
+			else Color3.fromRGB(255, 206, 52)
+		broadcastGlobalFlex(
+			player.DisplayName,
+			string.format("🔥 %s BARU SAJA DAPAT %s %s%s!!", player.DisplayName, chosen.Icon, pLabel, pctTag),
+			fCol
+		)
+	end
+	return chosen, hasBefore, chosenEntry.Evolve, false
 end
 
--- Extend ProcessReceipt to also grant Robux Mythic Egg purchases on live servers!
-local baseProcessReceipt = MarketplaceService.ProcessReceipt
+-- =============================================================================
+-- 🎰 GACHA SULTAN ENGINE (Lucky Spin + Pity 10/10 + Robux DevProduct Support!)
+-- =============================================================================
+local function getGachaPackageById(pkgId: string)
+	for _, pkg in ipairs(BounceConfig.GACHA_PACKAGES) do
+		if pkg.Id == pkgId then
+			return pkg
+		end
+	end
+	return nil
+end
+
+local function rollOneGachaReward(profile: PlayerSaveData, luckMult: number, forceHigh: boolean): BounceConfig.GachaRewardDef
+	local hitPity = forceHigh or (profile.GachaPity >= BounceConfig.GACHA_PITY_MAX - 1)
+	local pool: { BounceConfig.GachaRewardDef } = {}
+	local totalW = 0
+	for _, rw in ipairs(BounceConfig.GACHA_REWARDS) do
+		local isHigh = (rw.Rarity == "LEGENDARY" or rw.Rarity == "MYTHIC" or rw.Rarity == "SECRET")
+		if (not hitPity) or isHigh then
+			local w = rw.Weight
+			if rw.Rarity == "RARE" then
+				w *= (1 + (luckMult - 1) * 0.45)
+			elseif rw.Rarity == "EPIC" then
+				w *= (1 + (luckMult - 1) * 0.85)
+			elseif rw.Rarity == "LEGENDARY" then
+				w *= (1 + (luckMult - 1) * 1.45)
+			elseif rw.Rarity == "MYTHIC" or rw.Rarity == "SECRET" then
+				w *= (1 + (luckMult - 1) * 2.15)
+			end
+			table.insert(pool, rw)
+			totalW += w
+		end
+	end
+
+	local pick = math.random() * math.max(totalW, 0.001)
+	local acc = 0
+	local chosen = pool[#pool] or BounceConfig.GACHA_REWARDS[1]
+	for _, rw in ipairs(pool) do
+		local w = rw.Weight
+		if rw.Rarity == "RARE" then
+			w *= (1 + (luckMult - 1) * 0.45)
+		elseif rw.Rarity == "EPIC" then
+			w *= (1 + (luckMult - 1) * 0.85)
+		elseif rw.Rarity == "LEGENDARY" then
+			w *= (1 + (luckMult - 1) * 1.45)
+		elseif rw.Rarity == "MYTHIC" or rw.Rarity == "SECRET" then
+			w *= (1 + (luckMult - 1) * 2.15)
+		end
+		acc += w
+		if pick <= acc then
+			chosen = rw
+			break
+		end
+	end
+
+	-- Update Pity counter (resets on LEGENDARY / MYTHIC / SECRET!)
+	if chosen.Rarity == "LEGENDARY" or chosen.Rarity == "MYTHIC" or chosen.Rarity == "SECRET" then
+		profile.GachaPity = 0
+	else
+		profile.GachaPity = math.min(BounceConfig.GACHA_PITY_MAX, profile.GachaPity + 1)
+	end
+
+	-- Grant the rolled reward!
+	if chosen.Kind == "Coins" then
+		profile.Coins += (chosen.Amount or 500)
+	elseif chosen.Kind == "Skill" then
+		profile.JumpSkill += (chosen.Amount or 150)
+	elseif chosen.Kind == "Pet" and chosen.PetId then
+		local newInst: PetInstance = {
+			Uid = nextPetUid(),
+			PetId = chosen.PetId,
+			Evolve = chosen.PetEvolve or 0,
+		}
+		table.insert(profile.PetInventory, newInst)
+		if #profile.EquippedPetUids < getMaxPetSlots(profile) then
+			table.insert(profile.EquippedPetUids, newInst.Uid)
+		end
+	end
+
+	return chosen
+end
+
+local function executeGachaSpins(player: Player, profile: PlayerSaveData, pkgId: string): { string }
+	local pkg = getGachaPackageById(pkgId)
+	if not pkg then
+		return {}
+	end
+	local rewardIds: { string } = {}
+	local hasHighYet = false
+	for i = 1, pkg.Spins do
+		local forceHigh = (pkg.GuaranteedHigh and i == pkg.Spins and not hasHighYet)
+		local rw = rollOneGachaReward(profile, pkg.LuckMult, forceHigh)
+		if rw.Rarity == "LEGENDARY" or rw.Rarity == "MYTHIC" or rw.Rarity == "SECRET" then
+			hasHighYet = true
+		end
+		table.insert(rewardIds, rw.Id)
+	end
+	updateLeaderstats(player, profile)
+	return rewardIds
+end
+
+-- Unified ProcessReceipt handling Revive, Robux Mythic Egg, AND ALL 3 Robux Gacha Spin Bundles!
 MarketplaceService.ProcessReceipt = function(receiptInfo)
 	local player = Players:GetPlayerByUserId(receiptInfo.PlayerId)
-	if player then
-		local profile = playerProfiles[player]
-		if profile then
-			for _, egg in ipairs(BounceConfig.EGG_TIERS) do
-				if egg.ProductId and egg.ProductId > 0 and receiptInfo.ProductId == egg.ProductId then
-					local chosen, isDup = rollAndGrantEggPet(player, profile, egg.Id)
-					if chosen then
-						monetizationEvent:FireClient(player, "RobuxEggGranted", profile, chosen.Id, isDup)
-						return Enum.ProductPurchaseDecision.PurchaseGranted
-					end
+	if not player then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local mon = BounceConfig.MONETIZATION
+	if receiptInfo.ProductId == mon.ReviveProductId and mon.ReviveProductId > 0 then
+		monetizationEvent:FireClient(player, "ReviveGranted", playerProfiles[player])
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	local profile = playerProfiles[player]
+	if profile then
+		if mon.MegaLuckPotionProductId > 0 and receiptInfo.ProductId == mon.MegaLuckPotionProductId then
+			local now = os.time()
+			local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+			profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, 5.0)
+			profile.LuckPotionEndsAt = baseEnd + mon.LuckPotionDurationSec
+			monetizationEvent:FireClient(player, "PassGranted", profile)
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		if mon.WheelSpin1xProductId > 0 and receiptInfo.ProductId == mon.WheelSpin1xProductId then
+			profile.WheelSpins += 1
+			monetizationEvent:FireClient(player, "PassGranted", profile)
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
+		for _, egg in ipairs(BounceConfig.EGG_TIERS) do
+			if egg.ProductId and egg.ProductId > 0 and receiptInfo.ProductId == egg.ProductId then
+				local chosen, isDup, evLvl = rollAndGrantEggPet(player, profile, egg.Id)
+				if chosen then
+					monetizationEvent:FireClient(player, "RobuxEggGranted", profile, chosen.Id, isDup, egg.Id, evLvl)
+					return Enum.ProductPurchaseDecision.PurchaseGranted
 				end
 			end
 		end
-	end
-	if baseProcessReceipt then
-		return baseProcessReceipt(receiptInfo)
+
+		local gachaProductMap: { [number]: string } = {}
+		if mon.GachaSpin1xProductId > 0 then
+			gachaProductMap[mon.GachaSpin1xProductId] = "Robux1x"
+		end
+		if mon.GachaSpin3xProductId > 0 then
+			gachaProductMap[mon.GachaSpin3xProductId] = "Robux3x"
+		end
+		if mon.GachaSpin10xProductId > 0 then
+			gachaProductMap[mon.GachaSpin10xProductId] = "Robux10x"
+		end
+		local matchedPkg = gachaProductMap[receiptInfo.ProductId]
+		if matchedPkg then
+			local rewardIds = executeGachaSpins(player, profile, matchedPkg)
+			monetizationEvent:FireClient(player, "RobuxGachaGranted", profile, rewardIds, matchedPkg)
+			return Enum.ProductPurchaseDecision.PurchaseGranted
+		end
 	end
 	return Enum.ProductPurchaseDecision.NotProcessedYet
 end
 
-hatchEggFunc.OnServerInvoke = function(player: Player, eggId: unknown)
+gachaSpinFunc.OnServerInvoke = function(player: Player, pkgId: unknown)
+	local profile = playerProfiles[player]
+	if not profile or typeof(pkgId) ~= "string" then
+		return false, "Paket Gacha tidak valid.", {}, profile
+	end
+	local pkg = getGachaPackageById(pkgId)
+	if not pkg then
+		return false, "Paket Gacha tidak ditemukan.", {}, profile
+	end
+
+	-- 1) Free Spin (Uses Free Ticket first, else 5-minute cooldown!)
+	if pkg.Id == "Free" then
+		local now = os.time()
+		if profile.GachaTickets > 0 then
+			profile.GachaTickets -= 1
+		elseif now >= profile.FreeGachaNextTime then
+			profile.FreeGachaNextTime = now + BounceConfig.GACHA_FREE_COOLDOWN_SEC
+		else
+			local rem = math.max(1, profile.FreeGachaNextTime - now)
+			return false, string.format("Spin Gratis cooldown %dm %ds! Pakai Robux R$29 untuk langsung spin 2x LUCK!", math.floor(rem / 60), rem % 60), {}, profile
+		end
+		local rws = executeGachaSpins(player, profile, "Free")
+		return true, "🎟️ Spin Gratis berhasil!", rws, profile
+	end
+
+	-- 2) Coin Spin (1,500 Coins)
+	if pkg.Id == "Coins1x" then
+		if profile.Coins < pkg.CoinCost then
+			return false, string.format("Koin kurang! Butuh %d Coins (atau pakai Spin Robux R$29!).", pkg.CoinCost), {}, profile
+		end
+		profile.Coins -= pkg.CoinCost
+		local rws = executeGachaSpins(player, profile, "Coins1x")
+		return true, "💰 Spin Koin berhasil!", rws, profile
+	end
+
+	-- 3) Robux Spin Packages (R$ 29 / R$ 79 / R$ 249!)
+	local mon = BounceConfig.MONETIZATION
+	local prodId = if pkg.Id == "Robux1x" then mon.GachaSpin1xProductId
+		elseif pkg.Id == "Robux3x" then mon.GachaSpin3xProductId
+		else mon.GachaSpin10xProductId
+
+	if prodId and prodId > 0 then
+		MarketplaceService:PromptProductPurchase(player, prodId)
+		return false, string.format("💎 Membuka pembayaran Robux (R$ %d)...", pkg.RobuxPrice), {}, profile
+	elseif not RunService:IsStudio() then
+		return false, "Set DevProduct ID Gacha di BounceConfig.MONETIZATION sebelum publish!", {}, profile
+	end
+
+	-- Studio QA free test mode so developer can immediately test Robux Gacha spins & animations!
+	local rws = executeGachaSpins(player, profile, pkg.Id)
+	return true, string.format("💎 [Studio Robux Test R$ %d] %dx Spin sukses!", pkg.RobuxPrice, pkg.Spins), rws, profile
+end
+
+hatchEggFunc.OnServerInvoke = function(player: Player, eggId: unknown, countArg: unknown, autoDelArg: unknown)
 	local profile = playerProfiles[player]
 	if not profile or typeof(eggId) ~= "string" then
-		return false, "Telur tidak valid.", nil, false, profile
+		return false, "Telur tidak valid.", nil, false, profile, 0
 	end
 	local eggDef = BounceConfig.GetEggDef(eggId)
 	if not eggDef then
-		return false, "Telur tidak ditemukan.", nil, false, profile
+		return false, "Telur tidak ditemukan.", nil, false, profile, 0
+	end
+
+	local hatchCount = if typeof(countArg) == "number" and math.floor(countArg) >= 3 then 3 else 1
+	local autoDel = (autoDelArg == true)
+	if hatchCount > 1 and not profile.HasTripleHatch then
+		return false, "🔒 Beli Triple-Hatch Pass (R$ 199) di menu PASS & VIP dulu!", nil, false, profile, 0
 	end
 
 	-- Robux Exclusive Egg Flow!
 	if eggDef.RobuxPrice and eggDef.RobuxPrice > 0 then
 		if eggDef.ProductId and eggDef.ProductId > 0 then
 			MarketplaceService:PromptProductPurchase(player, eggDef.ProductId)
-			return false, "Membuka jendela pembelian Robux...", nil, false, profile
+			return false, "Membuka jendela pembelian Robux...", nil, false, profile, 0
 		elseif not RunService:IsStudio() then
-			return false, "Set ProductId Telur Robux di BounceConfig sebelum publish!", nil, false, profile
+			return false, "Set ProductId Telur Robux di BounceConfig sebelum publish!", nil, false, profile, 0
 		end
-		-- Studio free QA test mode!
-		local chosen, isDup = rollAndGrantEggPet(player, profile, eggId)
-		if not chosen then
-			return false, "Isi telur kosong.", nil, false, profile
+	else
+		local totalCost = eggDef.Cost * hatchCount
+		if profile.Coins < totalCost then
+			return false, string.format("Koin kurang! Butuh %d Coins untuk %dx telur.", totalCost, hatchCount), nil, false, profile, 0
 		end
-		return true, string.format("💎 [Studio Test] Dapat %s (%s)!", chosen.Name, chosen.Rarity), chosen.Id, isDup, profile
+		profile.Coins -= totalCost
 	end
 
-	if profile.Coins < eggDef.Cost then
-		return false, string.format("Koin kurang! Butuh %d Coins.", eggDef.Cost), nil, false, profile
+	local rankMap: { [string]: number } = { COMMON = 1, RARE = 2, EPIC = 3, LEGENDARY = 4, MYTHIC = 5 }
+	local heroDef: BounceConfig.PetDef? = nil
+	local heroDup = false
+	local heroEv = 0
+	local heroScore = -1
+	local batchNames: { string } = {}
+	local refundedCount = 0
+
+	for _ = 1, hatchCount do
+		local chosen, isDup, evLvl, wasAutoDeleted = rollAndGrantEggPet(player, profile, eggId, autoDel)
+		if chosen then
+			local score = (rankMap[chosen.Rarity] or 1) * 10 + evLvl * 15
+			if score >= heroScore then
+				heroScore = score
+				heroDef = chosen
+				heroDup = isDup
+				heroEv = evLvl
+			end
+			if wasAutoDeleted then
+				refundedCount += 1
+				table.insert(batchNames, chosen.Icon .. " +35C")
+			else
+				local evTag = BounceConfig.GetPetEvolveLabel(evLvl)
+				table.insert(batchNames, chosen.Icon .. " " .. (if evTag ~= "" then (evTag .. " ") else "") .. chosen.Name)
+			end
+		end
 	end
 
-	profile.Coins -= eggDef.Cost
-	local chosen, isDup = rollAndGrantEggPet(player, profile, eggId)
-	if not chosen then
-		profile.Coins += eggDef.Cost
-		return false, "Isi telur kosong.", nil, false, profile
+	if not heroDef then
+		return false, "Isi telur kosong.", nil, false, profile, 0
 	end
 
-	local cnt = profile.OwnedPets[chosen.Id] or 1
-	local stackNote = if isDup then string.format(" (Total x%d — kumpulkan 3x buat Evolve!)", cnt) else ""
-	return true, string.format("🎉 Dapat %s (%s)!%s", chosen.Name, chosen.Rarity, stackNote), chosen.Id, isDup, profile
+	local msg = if hatchCount > 1
+		then string.format("🔥 %dx HASIL: %s", hatchCount, table.concat(batchNames, "  |  "))
+		elseif refundedCount > 0 then string.format("🗑️ Auto-Hapus %s (+35 Coins!)", heroDef.Name)
+		else string.format("🎉 Dapat %s (%s)!", heroDef.Name, heroDef.Rarity)
+	return true, msg, heroDef.Id, heroDup, profile, heroEv, batchNames
 end
 
-equipPetFunc.OnServerInvoke = function(player: Player, petId: unknown)
+equipPetFunc.OnServerInvoke = function(player: Player, petUid: unknown, extraPayload: unknown)
 	local profile = playerProfiles[player]
-	if not profile or typeof(petId) ~= "string" then
+	if not profile or typeof(petUid) ~= "string" then
 		return false, "Pet tidak valid.", profile
 	end
-	if petId == "" then
-		profile.EquippedPet = ""
-		return true, "Pet dilepas.", profile
+
+	-- Action 1: Auto-Equip Best Pets into all available slots!
+	if petUid == "__EQUIP_BEST__" then
+		if #profile.PetInventory == 0 then
+			return false, "Tas Pet masih kosong! Tetaskan telur di Lobby dulu.", profile
+		end
+		local sorted: { PetInstance } = table.clone(profile.PetInventory)
+		table.sort(sorted, function(a, b)
+			local aDef = BounceConfig.GetPetDef(a.PetId)
+			local bDef = BounceConfig.GetPetDef(b.PetId)
+			local aEv = BounceConfig.GetPetEvolveMultiplier(a.Evolve)
+			local bEv = BounceConfig.GetPetEvolveMultiplier(b.Evolve)
+			local aPow = (if aDef then aDef.PowerMult else 1) * aEv
+			local bPow = (if bDef then bDef.PowerMult else 1) * bEv
+			if math.abs(aPow - bPow) > 0.0001 then
+				return aPow > bPow
+			end
+			local aCoin = (if aDef then aDef.CoinMult else 1) * aEv
+			local bCoin = (if bDef then bDef.CoinMult else 1) * bEv
+			if math.abs(aCoin - bCoin) > 0.0001 then
+				return aCoin > bCoin
+			end
+			return a.Uid < b.Uid
+		end)
+		local maxSlots = getMaxPetSlots(profile)
+		local nextEquipped: { string } = {}
+		for i = 1, math.min(maxSlots, #sorted) do
+			table.insert(nextEquipped, sorted[i].Uid)
+		end
+		profile.EquippedPetUids = nextEquipped
+		updateLeaderstats(player, profile)
+		return true, string.format("⚡ %d Pet terbaik otomatis terpasang!", #nextEquipped), profile
 	end
-	if (profile.OwnedPets[petId] or 0) <= 0 then
-		return false, "Kamu belum memiliki pet ini!", profile
+
+	-- Action 2: Multi-Select Delete Pets!
+	if petUid == "__DELETE_PETS__" then
+		if typeof(extraPayload) ~= "table" then
+			return false, "Pilih minimal 1 pet untuk dihapus.", profile
+		end
+		local deleteSet: { [string]: boolean } = {}
+		local reqCount = 0
+		for _, v in ipairs(extraPayload :: { unknown }) do
+			if typeof(v) == "string" and not deleteSet[v] then
+				deleteSet[v] = true
+				reqCount += 1
+			end
+		end
+		if reqCount == 0 then
+			return false, "Pilih minimal 1 pet untuk dihapus.", profile
+		end
+		local nextInv: { PetInstance } = {}
+		local removed = 0
+		for _, inst in ipairs(profile.PetInventory) do
+			if deleteSet[inst.Uid] then
+				removed += 1
+			else
+				table.insert(nextInv, inst)
+			end
+		end
+		if removed == 0 then
+			return false, "Pet yang dipilih tidak ditemukan.", profile
+		end
+		local nextEq: { string } = {}
+		for _, eqUid in ipairs(profile.EquippedPetUids) do
+			if not deleteSet[eqUid] then
+				table.insert(nextEq, eqUid)
+			end
+		end
+		profile.PetInventory = nextInv
+		profile.EquippedPetUids = nextEq
+		updateLeaderstats(player, profile)
+		return true, string.format("🗑️ %d Pet berhasil dihapus dari tas!", removed), profile
 	end
-	local petDef = BounceConfig.GetPetDef(petId)
-	if not petDef then
-		return false, "Pet tidak ditemukan.", profile
+
+	-- Action 3: Toggle single Pet equip / unequip
+	for i, eqUid in ipairs(profile.EquippedPetUids) do
+		if eqUid == petUid then
+			table.remove(profile.EquippedPetUids, i)
+			updateLeaderstats(player, profile)
+			return true, "Pet dilepas dari slot.", profile
+		end
 	end
-	profile.EquippedPet = petId
-	return true, string.format("🐾 %s sekarang menemanimu!", petDef.Name), profile
+
+	-- Find target instance in inventory
+	local target: PetInstance? = nil
+	for _, inst in ipairs(profile.PetInventory) do
+		if inst.Uid == petUid then
+			target = inst
+			break
+		end
+	end
+	if not target then
+		return false, "Pet tidak ditemukan di tas!", profile
+	end
+
+	local maxSlots = getMaxPetSlots(profile)
+	if #profile.EquippedPetUids >= maxSlots then
+		return false, string.format("Slot Pet penuh (%d/%d)! Lepas 1 pet atau beli +2 Slot!", #profile.EquippedPetUids, maxSlots), profile
+	end
+
+	table.insert(profile.EquippedPetUids, target.Uid)
+	updateLeaderstats(player, profile)
+	local petDef = BounceConfig.GetPetDef(target.PetId)
+	local pName = if petDef then petDef.Name else "Pet"
+	return true, string.format("🐾 %s dipasang! (%d/%d Slot)", pName, #profile.EquippedPetUids, maxSlots), profile
 end
 
-evolvePetFunc.OnServerInvoke = function(player: Player, petId: unknown)
+evolvePetFunc.OnServerInvoke = function(player: Player, targetUid: unknown)
 	local profile = playerProfiles[player]
-	if not profile or typeof(petId) ~= "string" then
+	if not profile or typeof(targetUid) ~= "string" then
 		return false, "Pet tidak valid.", 0, profile
 	end
-	local petDef = BounceConfig.GetPetDef(petId)
+
+	local target: PetInstance? = nil
+	for _, inst in ipairs(profile.PetInventory) do
+		if inst.Uid == targetUid then
+			target = inst
+			break
+		end
+	end
+	if not target then
+		return false, "Pet tidak ditemukan!", 0, profile
+	end
+
+	local petDef = BounceConfig.GetPetDef(target.PetId)
 	if not petDef then
-		return false, "Pet tidak ditemukan.", 0, profile
+		return false, "Definisi pet tidak ditemukan.", 0, profile
 	end
-	local curLvl = profile.PetEvolves[petId] or 0
-	if curLvl >= BounceConfig.PET_MAX_EVOLVE then
-		return false, "Pet sudah di level Evolve maksimal (🌈 RAINBOW)!", curLvl, profile
-	end
-	local count = profile.OwnedPets[petId] or 0
-	if count < BounceConfig.PET_EVOLVE_REQUIRED then
-		return false, string.format("Butuh %dx %s untuk Evolve! (Punya: %dx)", BounceConfig.PET_EVOLVE_REQUIRED, petDef.Name, count), curLvl, profile
+	if target.Evolve >= BounceConfig.PET_MAX_EVOLVE then
+		return false, "Pet sudah di level Evolve maksimal (🌈 RAINBOW)!", target.Evolve, profile
 	end
 
-	-- Consume 2 copies (keeps 1 evolved pet) and upgrade evolve tier!
-	profile.OwnedPets[petId] = count - (BounceConfig.PET_EVOLVE_REQUIRED - 1)
-	local nextLvl = curLvl + 1
-	profile.PetEvolves[petId] = nextLvl
-	profile.EquippedPet = petId
+	-- Find 2 other matching copies with same PetId & same Evolve level (prefer unequipped!)
+	local equippedSet: { [string]: boolean } = {}
+	for _, uid in ipairs(profile.EquippedPetUids) do
+		equippedSet[uid] = true
+	end
 
-	local tierName = BounceConfig.GetPetEvolveLabel(nextLvl)
-	local mult = BounceConfig.GetPetEvolveMultiplier(nextLvl)
-	return true, string.format("⚡ EVOLVE BERHASIL! %s %s (Bonus x%.2f!)", tierName, petDef.Name, mult), nextLvl, profile
+	local unequippedMatches: { PetInstance } = {}
+	local equippedMatches: { PetInstance } = {}
+	for _, inst in ipairs(profile.PetInventory) do
+		if inst.Uid ~= target.Uid and inst.PetId == target.PetId and inst.Evolve == target.Evolve then
+			if equippedSet[inst.Uid] then
+				table.insert(equippedMatches, inst)
+			else
+				table.insert(unequippedMatches, inst)
+			end
+		end
+	end
+
+	local needed = BounceConfig.PET_EVOLVE_REQUIRED - 1 -- need 2 others (+ target = 3)
+	if (#unequippedMatches + #equippedMatches) < needed then
+		return false, string.format("Butuh 3x %s dengan tier sama untuk Evolve!", petDef.Name), target.Evolve, profile
+	end
+
+	local toConsume: { [string]: boolean } = {}
+	local consumed = 0
+	for _, inst in ipairs(unequippedMatches) do
+		if consumed >= needed then
+			break
+		end
+		toConsume[inst.Uid] = true
+		consumed += 1
+	end
+	for _, inst in ipairs(equippedMatches) do
+		if consumed >= needed then
+			break
+		end
+		toConsume[inst.Uid] = true
+		consumed += 1
+	end
+
+	-- Remove consumed copies from inventory & equipped list
+	local nextInv: { PetInstance } = {}
+	for _, inst in ipairs(profile.PetInventory) do
+		if not toConsume[inst.Uid] then
+			table.insert(nextInv, inst)
+		end
+	end
+	profile.PetInventory = nextInv
+
+	local nextEq: { string } = {}
+	for _, uid in ipairs(profile.EquippedPetUids) do
+		if not toConsume[uid] then
+			table.insert(nextEq, uid)
+		end
+	end
+	profile.EquippedPetUids = nextEq
+
+	-- Upgrade target pet!
+	target.Evolve += 1
+	if not equippedSet[target.Uid] and #profile.EquippedPetUids < getMaxPetSlots(profile) then
+		table.insert(profile.EquippedPetUids, target.Uid)
+	end
+
+	local tierName = BounceConfig.GetPetEvolveLabel(target.Evolve)
+	local mult = BounceConfig.GetPetEvolveMultiplier(target.Evolve)
+	return true, string.format("⚡ EVOLVE BERHASIL! %s %s (Bonus x%.2f!)", tierName, petDef.Name, mult), target.Evolve, profile
+end
+
+-- =============================================================================
+-- ⏱️ SERVER-AUTHORITATIVE PLAYTIME REWARDS REMOTE (1 Min -> 60 Min Free Mythic Egg!)
+-- =============================================================================
+do
+	local remFolder = ReplicatedStorage:WaitForChild(REMOTES_FOLDER_NAME)
+	local claimPlaytimeFunc = remFolder:FindFirstChild("ClaimPlaytimeReward")
+	if not claimPlaytimeFunc or not claimPlaytimeFunc:IsA("RemoteFunction") then
+		local rf = Instance.new("RemoteFunction")
+		rf.Name = "ClaimPlaytimeReward"
+		rf.Parent = remFolder
+		claimPlaytimeFunc = rf
+	end
+
+	local function getSessionElapsed(player: Player): number
+		local startT = playerSessionStart[player] or os.time()
+		local bonus = playerPlaytimeBonusSec[player] or 0
+		return math.max(0, (os.time() - startT) + bonus)
+	end
+
+	(claimPlaytimeFunc :: RemoteFunction).OnServerInvoke = function(player: Player, rewardId: unknown)
+		local profile = playerProfiles[player]
+		if not profile then
+			return false, "Profil belum dimuat.", 0, {}, nil
+		end
+		local claimed = playerClaimedPlaytime[player]
+		if not claimed then
+			claimed = {}
+			playerClaimedPlaytime[player] = claimed
+		end
+		local elapsed = getSessionElapsed(player)
+
+		if rewardId == "__GET_STATE__" then
+			return true, "OK", elapsed, claimed, profile
+		end
+		if typeof(rewardId) ~= "string" then
+			return false, "Hadiah tidak valid.", elapsed, claimed, profile
+		end
+
+		local def: BounceConfig.PlaytimeRewardDef? = nil
+		for _, r in ipairs(BounceConfig.PLAYTIME_REWARDS) do
+			if r.Id == rewardId then
+				def = r
+				break
+			end
+		end
+		if not def then
+			return false, "Hadiah tidak ditemukan.", elapsed, claimed, profile
+		end
+		if claimed[def.Id] then
+			return false, "Hadiah ini sudah diklaim!", elapsed, claimed, profile
+		end
+		if elapsed < def.RequiredSeconds then
+			local rem = math.ceil(def.RequiredSeconds - elapsed)
+			return false, string.format("Tunggu %d:%02d lagi ya!", math.floor(rem / 60), rem % 60), elapsed, claimed, profile
+		end
+
+		claimed[def.Id] = true
+		local msg = "🎁 Hadiah Playtime diklaim!"
+		local hatchedPetId: string? = nil
+		local isDup = false
+		local hatchedEggId: string? = nil
+		local evLvl = 0
+
+		if def.Kind == "Coins" then
+			local amt = (def.Amount or 250) * (if profile.HasDoubleCoins then 2 else 1)
+			profile.Coins += amt
+			msg = string.format("🎁 Playtime %s: +%d Coins!", def.TimeLabel, amt)
+		elseif def.Kind == "Skill" then
+			local amt = def.Amount or 150
+			profile.JumpSkill += amt
+			msg = string.format("⚡ Playtime %s: +%d Jump Skill!", def.TimeLabel, amt)
+		elseif def.Kind == "LuckPotion" then
+			local now = os.time()
+			local pMult = def.PotionMult or 2.0
+			local pDur = def.PotionDurationSec or 300
+			local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+			profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, pMult)
+			profile.LuckPotionEndsAt = baseEnd + pDur
+			msg = string.format("🍀 Playtime %s: %s AKTIF!", def.TimeLabel, def.Title)
+		elseif def.Kind == "FreeEgg" and def.EggId then
+			local chosen, dup, ev = rollAndGrantEggPet(player, profile, def.EggId)
+			if chosen then
+				hatchedPetId = chosen.Id
+				isDup = dup
+				hatchedEggId = def.EggId
+				evLvl = ev
+				msg = string.format("🌟 Playtime %s: GRATIS %s!", def.TimeLabel, def.Title)
+			end
+		end
+
+		updateLeaderstats(player, profile)
+		return true, msg, elapsed, claimed, profile, hatchedPetId, isDup, hatchedEggId, evLvl
+	end
+end
+
+-- =============================================================================
+-- 🚀 TOP 5 RETENTION ENGINE: CODES, INDEX, SERVER EVENTS, DAILY WHEEL, TRADE,
+--    GLOBAL LEADERBOARD & SEASON PASS (Lv 1-30)!
+-- =============================================================================
+do
+	local remFolder = ReplicatedStorage:WaitForChild(REMOTES_FOLDER_NAME)
+	local retFunc = remFolder:FindFirstChild("RetentionAction")
+	if not retFunc or not retFunc:IsA("RemoteFunction") then
+		local rf = Instance.new("RemoteFunction")
+		rf.Name = "RetentionAction"
+		rf.Parent = remFolder
+		retFunc = rf
+	end
+	local retEv = remFolder:FindFirstChild("RetentionEvent")
+	if not retEv or not retEv:IsA("RemoteEvent") then
+		local re = Instance.new("RemoteEvent")
+		re.Name = "RetentionEvent"
+		re.Parent = remFolder
+		retEv = re
+	end
+	retentionEventRemote = retEv :: RemoteEvent
+
+	local function getServerEventPayload(): { [string]: any }
+		local now = os.time()
+		if activeServerEvent and now < serverEventEndsAt then
+			return {
+				Active = true,
+				Id = activeServerEvent.Id,
+				Name = activeServerEvent.Name,
+				Banner = activeServerEvent.Banner,
+				Color = activeServerEvent.Color,
+				CoinMult = activeServerEvent.CoinMult,
+				LuckMult = activeServerEvent.LuckMult,
+				PowerMult = activeServerEvent.PowerMult,
+				EndsAt = serverEventEndsAt,
+				NextAt = nextServerEventAt,
+			}
+		end
+		return {
+			Active = false,
+			EndsAt = 0,
+			NextAt = nextServerEventAt,
+		}
+	end
+
+	-- Automatic Server-Wide Event Scheduler Loop!
+	task.spawn(function()
+		while true do
+			task.wait(2)
+			local now = os.time()
+			if activeServerEvent and now >= serverEventEndsAt then
+				activeServerEvent = nil
+				if retentionEventRemote then
+					retentionEventRemote:FireAllClients("ServerEvent", getServerEventPayload())
+				end
+			elseif not activeServerEvent and now >= nextServerEventAt then
+				serverEventCycleIdx = (serverEventCycleIdx % #BounceConfig.SERVER_EVENTS) + 1
+				activeServerEvent = BounceConfig.SERVER_EVENTS[serverEventCycleIdx]
+				serverEventEndsAt = now + BounceConfig.SERVER_EVENT_DURATION_SEC
+				nextServerEventAt = serverEventEndsAt + BounceConfig.SERVER_EVENT_INTERVAL_SEC
+				if retentionEventRemote then
+					retentionEventRemote:FireAllClients("ServerEvent", getServerEventPayload())
+				end
+			end
+		end
+	end)
+
+	-- Global All-Time Leaderboard refresher (OrderedDataStore + Live Server Merge!)
+	local function buildGlobalLeaderboardRows(): { { Name: string, Height: number } }
+		local byName: { [string]: number } = {}
+		if globalHeightStore then
+			local ok, pages = pcall(function()
+				return globalHeightStore:GetSortedAsync(false, 15)
+			end)
+			if ok and pages then
+				local okPage, entries = pcall(function()
+					return pages:GetCurrentPage()
+				end)
+				if okPage and type(entries) == "table" then
+					for _, e in ipairs(entries) do
+						local keyStr = tostring(e.key or "")
+						local sep = string.find(keyStr, "|", 1, true)
+						local disp = if sep then string.sub(keyStr, sep + 1) else ("Player_" .. keyStr)
+						local h = tonumber(e.value) or 0
+						if h > (byName[disp] or 0) then
+							byName[disp] = h
+						end
+					end
+				end
+			end
+		end
+		-- Always merge current online server players so Studio QA immediately shows live ranks!
+		for plr, prof in pairs(playerProfiles) do
+			if prof.BestHeight > (byName[plr.DisplayName] or 0) then
+				byName[plr.DisplayName] = prof.BestHeight
+			end
+		end
+		local list: { { Name: string, Height: number } } = {}
+		for nm, h in pairs(byName) do
+			table.insert(list, { Name = nm, Height = h })
+		end
+		table.sort(list, function(a, b)
+			return a.Height > b.Height
+		end)
+		while #list > 15 do
+			table.remove(list)
+		end
+		globalBoardCache = list
+		return list
+	end
+
+	-- Active Player-to-Player Pet Trade Sessions
+	type TradeSession = {
+		PlayerA: Player,
+		PlayerB: Player,
+		OffersA: { [string]: boolean },
+		OffersB: { [string]: boolean },
+		ReadyA: boolean,
+		ReadyB: boolean,
+	}
+	local activeTradeByPlayer: { [Player]: TradeSession } = {}
+	local pendingTradeInvite: { [Player]: Player } = {} -- target -> sender
+
+	local function buildTradeSnapshot(sess: TradeSession, viewer: Player): { [string]: any }
+		local isA = (viewer == sess.PlayerA)
+		local partner = if isA then sess.PlayerB else sess.PlayerA
+		local myOfferMap = if isA then sess.OffersA else sess.OffersB
+		local theirOfferMap = if isA then sess.OffersB else sess.OffersA
+		local partnerProf = playerProfiles[partner]
+		local theirPets: { { Uid: string, PetId: string, Evolve: number } } = {}
+		if partnerProf then
+			for _, inst in ipairs(partnerProf.PetInventory) do
+				if theirOfferMap[inst.Uid] then
+					table.insert(theirPets, { Uid = inst.Uid, PetId = inst.PetId, Evolve = inst.Evolve })
+				end
+			end
+		end
+		local myUids: { string } = {}
+		for uid, sel in pairs(myOfferMap) do
+			if sel then
+				table.insert(myUids, uid)
+			end
+		end
+		return {
+			Active = true,
+			PartnerName = partner.DisplayName,
+			PartnerUserId = partner.UserId,
+			MyOfferUids = myUids,
+			TheirOffers = theirPets,
+			MyReady = if isA then sess.ReadyA else sess.ReadyB,
+			TheirReady = if isA then sess.ReadyB else sess.ReadyA,
+		}
+	end
+
+	local function pushTradeState(sess: TradeSession, notice: string?): ()
+		if retentionEventRemote then
+			retentionEventRemote:FireClient(sess.PlayerA, "TradeUpdate", buildTradeSnapshot(sess, sess.PlayerA), notice)
+			retentionEventRemote:FireClient(sess.PlayerB, "TradeUpdate", buildTradeSnapshot(sess, sess.PlayerB), notice)
+		end
+	end
+
+	local function cancelTradeFor(plr: Player, reason: string): ()
+		local sess = activeTradeByPlayer[plr]
+		if not sess then
+			return
+		end
+		activeTradeByPlayer[sess.PlayerA] = nil
+		activeTradeByPlayer[sess.PlayerB] = nil
+		if retentionEventRemote then
+			retentionEventRemote:FireClient(sess.PlayerA, "TradeUpdate", { Active = false }, reason)
+			retentionEventRemote:FireClient(sess.PlayerB, "TradeUpdate", { Active = false }, reason)
+		end
+	end
+
+	Players.PlayerRemoving:Connect(function(plr: Player)
+		cancelTradeFor(plr, "Partner keluar dari server.")
+		pendingTradeInvite[plr] = nil
+	end)
+
+	local wheelRng = Random.new()
+	local function grantSeasonItem(player: Player, profile: PlayerSaveData, item: BounceConfig.SeasonRewardItem): (string, string?, boolean, string?, number)
+		if item.Kind == "Coins" then
+			local amt = (item.Amount or 500) * (if profile.HasDoubleCoins then 2 else 1)
+			profile.Coins += amt
+			return string.format("💰 +%d Coins!", amt), nil, false, nil, 0
+		elseif item.Kind == "Skill" then
+			local amt = item.Amount or 200
+			profile.JumpSkill += amt
+			return string.format("⚡ +%d Jump Skill!", amt), nil, false, nil, 0
+		elseif item.Kind == "WheelSpins" then
+			local amt = item.Amount or 1
+			profile.WheelSpins += amt
+			return string.format("🎡 +%d Tiket Daily Spin!", amt), nil, false, nil, 0
+		elseif item.Kind == "LuckPotion" then
+			local now = os.time()
+			local pM = item.PotionMult or 2.0
+			local pD = item.PotionDurationSec or 600
+			local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+			profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, pM)
+			profile.LuckPotionEndsAt = baseEnd + pD
+			return string.format("🍀 %s AKTIF!", item.Label), nil, false, nil, 0
+		elseif item.Kind == "FreeEgg" and item.EggId then
+			local ch, dup, ev = rollAndGrantEggPet(player, profile, item.EggId)
+			if ch then
+				return string.format("🥚 %s dibuka!", item.Label), ch.Id, dup, item.EggId, ev
+			end
+		elseif item.Kind == "Pet" and item.PetId then
+			local pDef = BounceConfig.GetPetDef(item.PetId)
+			local ev = item.PetEvolve or 0
+			if pDef then
+				local newInst: PetInstance = { Uid = nextPetUid(), PetId = pDef.Id, Evolve = ev }
+				table.insert(profile.PetInventory, newInst)
+				profile.DiscoveredPets[pDef.Id] = true
+				if #profile.EquippedPetUids < getMaxPetSlots(profile) then
+					table.insert(profile.EquippedPetUids, newInst.Uid)
+				end
+				return string.format("🌟 Dapat %s!", item.Label), pDef.Id, false, "Egg_Mythic", ev
+			end
+		end
+		return "🎁 Hadiah diklaim!", nil, false, nil, 0
+	end
+
+	(retFunc :: RemoteFunction).OnServerInvoke = function(player: Player, action: unknown, argA: unknown, argB: unknown)
+		local profile = playerProfiles[player]
+		if not profile or typeof(action) ~= "string" then
+			return false, "Profil belum dimuat."
+		end
+
+		-- 1) Fetch initial server event + global leaderboard + online players
+		if action == "GetState" then
+			local onlineNames: { { UserId: number, Name: string } } = {}
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p ~= player then
+					table.insert(onlineNames, { UserId = p.UserId, Name = p.DisplayName })
+				end
+			end
+			return true, "OK", {
+				Profile = profile,
+				ServerEvent = getServerEventPayload(),
+				GlobalLeaderboard = buildGlobalLeaderboardRows(),
+				OnlinePlayers = onlineNames,
+				TodayUtc = getCurrentUtcDay(),
+				FriendCount = playerFriendCounts[player] or 0,
+				Merchant = {
+					Active = merchantActive and os.time() < merchantEndsAt,
+					EndsAt = merchantEndsAt,
+					NextAt = merchantNextAt,
+					OfferIds = merchantOfferIds,
+					Bought = merchantBoughtByPlayer[player] or {},
+				},
+				Tournament = {
+					Active = tournamentActive and os.time() < tournamentEndsAt,
+					EndsAt = tournamentEndsAt,
+					NextAt = tournamentNextAt,
+					Top = {},
+				},
+			}
+		end
+
+		-- 10) 🔮 Buy Limited-Stock Item from Traveling Merchant!
+		if action == "BuyMerchantItem" and typeof(argA) == "string" then
+			if not merchantActive or os.time() >= merchantEndsAt then
+				return false, "Pedagang Misterius sudah pergi! Tunggu kedatangan berikutnya.", profile
+			end
+			local inStock = false
+			for _, oid in ipairs(merchantOfferIds) do
+				if oid == argA then
+					inStock = true
+					break
+				end
+			end
+			local offer: BounceConfig.MerchantOfferDef? = nil
+			for _, o in ipairs(BounceConfig.MERCHANT_OFFERS) do
+				if o.Id == argA then
+					offer = o
+					break
+				end
+			end
+			if not inStock or not offer then
+				return false, "Barang tidak tersedia pada kunjungan ini.", profile
+			end
+			local pBought = merchantBoughtByPlayer[player]
+			if not pBought then
+				pBought = {}
+				merchantBoughtByPlayer[player] = pBought
+			end
+			local usedCnt = pBought[offer.Id] or 0
+			if usedCnt >= offer.MaxStock then
+				return false, "Stok barang ini sudah habis kamu borong!", profile
+			end
+			if profile.Coins < offer.CoinCost then
+				return false, string.format("Koin kurang! Butuh %d Coins.", offer.CoinCost), profile
+			end
+			profile.Coins -= offer.CoinCost
+			pBought[offer.Id] = usedCnt + 1
+
+			local hatchedPetId: string? = nil
+			local isDup = false
+			local hatchedEggId: string? = nil
+			local evLvl = 0
+			if offer.Kind == "LuckPotion" then
+				local now = os.time()
+				local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+				profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, offer.PotionMult or 5.0)
+				profile.LuckPotionEndsAt = baseEnd + (offer.PotionDurationSec or 600)
+			elseif offer.Kind == "WheelSpins" then
+				profile.WheelSpins += (offer.Amount or 2)
+			elseif offer.Kind == "Skill" then
+				profile.JumpSkill += (offer.Amount or 2500)
+			elseif offer.Kind == "FreeEgg" and offer.EggId then
+				local ch, dup, ev = rollAndGrantEggPet(player, profile, offer.EggId)
+				if ch then
+					hatchedPetId = ch.Id
+					isDup = dup
+					hatchedEggId = offer.EggId
+					evLvl = ev
+				end
+			end
+			updateLeaderstats(player, profile)
+			return true, "🔮 Berhasil beli " .. offer.Title .. "!", {
+				Profile = profile,
+				Bought = pBought,
+				Offer = offer,
+				HatchedPetId = hatchedPetId,
+				IsDup = isDup,
+				HatchedEggId = hatchedEggId,
+				EvolveLvl = evLvl,
+			}
+		end
+
+		-- 2) Redeem Promo Code!
+		if action == "RedeemCode" and typeof(argA) == "string" then
+			local clean = string.upper((string.gsub(argA, "%s+", "")))
+			local codeDef = BounceConfig.REDEEM_CODES[clean]
+			if not codeDef then
+				return false, "Kode tidak valid atau sudah kadaluarsa!", profile
+			end
+			if profile.RedeemedCodes[clean] then
+				return false, "Kode " .. clean .. " sudah pernah kamu klaim!", profile
+			end
+			profile.RedeemedCodes[clean] = true
+			if codeDef.Coins then
+				profile.Coins += codeDef.Coins
+			end
+			if codeDef.Skill then
+				profile.JumpSkill += codeDef.Skill
+			end
+			if codeDef.WheelSpins then
+				profile.WheelSpins += codeDef.WheelSpins
+			end
+			if codeDef.LuckMult and codeDef.LuckDurationSec then
+				local now = os.time()
+				local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+				profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, codeDef.LuckMult)
+				profile.LuckPotionEndsAt = baseEnd + codeDef.LuckDurationSec
+			end
+			updateLeaderstats(player, profile)
+			return true, "🎁 Kode " .. clean .. " sukses! " .. codeDef.Title, profile
+		end
+
+		-- 3) Spin 3D Daily Wheel (Free 1x/day, Ticket, or R$ 29 Robux!)
+		if action == "SpinWheel" then
+			local mode = if typeof(argA) == "string" then argA else "Free"
+			local today = getCurrentUtcDay()
+			local hasDailyFree = (profile.LastDailyWheelDay ~= today)
+			if mode == "Free" then
+				if hasDailyFree then
+					profile.LastDailyWheelDay = today
+				elseif profile.WheelSpins > 0 then
+					profile.WheelSpins -= 1
+				else
+					return false, "Spin gratis hari ini sudah dipakai! Kembali besok atau pakai R$ 29.", profile
+				end
+			elseif mode == "Robux" then
+				local prodId = BounceConfig.MONETIZATION.WheelSpin1xProductId
+				if prodId > 0 then
+					MarketplaceService:PromptProductPurchase(player, prodId)
+					return false, "Membuka pembelian 1x Spin (R$ 29)...", profile
+				elseif not RunService:IsStudio() then
+					return false, "Set WheelSpin1xProductId di BounceConfig!", profile
+				end
+			end
+
+			local totalW = 0
+			for _, s in ipairs(BounceConfig.DAILY_WHEEL_SLOTS) do
+				totalW += s.Weight
+			end
+			local roll = wheelRng:NextNumber(0, totalW)
+			local acc = 0
+			local chosenIdx = 1
+			for idx, s in ipairs(BounceConfig.DAILY_WHEEL_SLOTS) do
+				acc += s.Weight
+				if roll <= acc then
+					chosenIdx = idx
+					break
+				end
+			end
+			local slot = BounceConfig.DAILY_WHEEL_SLOTS[chosenIdx]
+			local hatchedPetId: string? = nil
+			local isDup = false
+			local hatchedEggId: string? = nil
+			local evLvl = 0
+
+			if slot.Kind == "Coins" then
+				profile.Coins += (slot.Amount or 1500) * (if profile.HasDoubleCoins then 2 else 1)
+			elseif slot.Kind == "Skill" then
+				profile.JumpSkill += (slot.Amount or 600)
+			elseif slot.Kind == "LuckPotion" then
+				local now = os.time()
+				local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+				profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, slot.PotionMult or 2.0)
+				profile.LuckPotionEndsAt = baseEnd + (slot.PotionDurationSec or 600)
+			elseif slot.Kind == "FreeEgg" and slot.EggId then
+				local ch, dup, ev = rollAndGrantEggPet(player, profile, slot.EggId)
+				if ch then
+					hatchedPetId = ch.Id
+					isDup = dup
+					hatchedEggId = slot.EggId
+					evLvl = ev
+				end
+			elseif slot.Kind == "GoldenPet" and slot.PetId then
+				local pDef = BounceConfig.GetPetDef(slot.PetId)
+				if pDef then
+					local ev = slot.PetEvolve or 1
+					local newInst: PetInstance = { Uid = nextPetUid(), PetId = pDef.Id, Evolve = ev }
+					table.insert(profile.PetInventory, newInst)
+					profile.DiscoveredPets[pDef.Id] = true
+					if #profile.EquippedPetUids < getMaxPetSlots(profile) then
+						table.insert(profile.EquippedPetUids, newInst.Uid)
+					end
+					hatchedPetId = pDef.Id
+					hatchedEggId = "Egg_Mythic"
+					evLvl = ev
+				end
+			end
+
+			if slot.IsJackpot then
+				broadcastGlobalFlex(
+					player.DisplayName,
+					string.format("🎡 JACKPOT! %s MENANG %s %s DI DAILY WHEEL!!", player.DisplayName, slot.Icon, slot.Label),
+					slot.Color
+				)
+			end
+			updateLeaderstats(player, profile)
+			return true, string.format("🎡 Dapat %s %s!", slot.Icon, slot.Label), {
+				Profile = profile,
+				SlotIndex = chosenIdx,
+				Slot = slot,
+				TodayUtc = today,
+				HatchedPetId = hatchedPetId,
+				IsDup = isDup,
+				HatchedEggId = hatchedEggId,
+				EvolveLvl = evLvl,
+			}
+		end
+
+		-- 4) Season Pass: Buy Premium (R$ 299) or Claim Tier (Free / Premium)!
+		if action == "BuySeasonPremium" then
+			if profile.HasSeasonPremium then
+				return true, "👑 Season Pass Premium sudah aktif!", profile
+			end
+			local passId = BounceConfig.MONETIZATION.SeasonPremiumPassId
+			if passId > 0 then
+				MarketplaceService:PromptGamePassPurchase(player, passId)
+				return false, "Membuka pembelian Season Pass Premium...", profile
+			elseif RunService:IsStudio() then
+				profile.HasSeasonPremium = true
+				return true, "👑 [Studio Test] SEASON PASS PREMIUM AKTIF!", profile
+			end
+			return false, "Set SeasonPremiumPassId di BounceConfig!", profile
+		end
+
+		if action == "ClaimSeasonTier" and typeof(argA) == "number" and typeof(argB) == "string" then
+			local lv = math.floor(argA)
+			local track = argB -- "Free" or "Premium"
+			local tier = BounceConfig.SEASON_PASS_TIERS[lv]
+			if not tier then
+				return false, "Level Season tidak valid.", profile
+			end
+			if profile.SeasonXP < tier.RequiredXP then
+				return false, "XP Season belum cukup untuk Level " .. tostring(lv) .. "!", profile
+			end
+			local key = tostring(lv)
+			if track == "Premium" then
+				if not profile.HasSeasonPremium then
+					return false, "Buka Season Pass Premium (R$ 299) dulu!", profile
+				end
+				if profile.ClaimedSeasonPrem[key] then
+					return false, "Hadiah Premium Lv." .. key .. " sudah diklaim!", profile
+				end
+				profile.ClaimedSeasonPrem[key] = true
+				local rMsg, hPet, hDup, hEgg, hEv = grantSeasonItem(player, profile, tier.Premium)
+				updateLeaderstats(player, profile)
+				return true, "👑 Lv." .. key .. " Premium: " .. rMsg, {
+					Profile = profile,
+					HatchedPetId = hPet,
+					IsDup = hDup,
+					HatchedEggId = hEgg,
+					EvolveLvl = hEv,
+				}
+			else
+				if profile.ClaimedSeasonFree[key] then
+					return false, "Hadiah Gratis Lv." .. key .. " sudah diklaim!", profile
+				end
+				profile.ClaimedSeasonFree[key] = true
+				local rMsg, hPet, hDup, hEgg, hEv = grantSeasonItem(player, profile, tier.Free)
+				updateLeaderstats(player, profile)
+				return true, "🎫 Lv." .. key .. ": " .. rMsg, {
+					Profile = profile,
+					HatchedPetId = hPet,
+					IsDup = hDup,
+					HatchedEggId = hEgg,
+					EvolveLvl = hEv,
+				}
+			end
+		end
+
+		-- 5) Player-to-Player Pet Trading!
+		if action == "SendTrade" and typeof(argA) == "number" then
+			local target = Players:GetPlayerByUserId(argA)
+			if not target or target == player then
+				return false, "Pemain tidak ditemukan di server ini."
+			end
+			if activeTradeByPlayer[player] or activeTradeByPlayer[target] then
+				return false, "Salah satu pemain sedang dalam sesi trade lain."
+			end
+			pendingTradeInvite[target] = player
+			if retentionEventRemote then
+				retentionEventRemote:FireClient(target, "TradeInvite", {
+					FromUserId = player.UserId,
+					FromName = player.DisplayName,
+				})
+			end
+			return true, "🤝 Permintaan Trade dikirim ke " .. target.DisplayName .. "!"
+		end
+
+		if action == "RespondTrade" and typeof(argA) == "boolean" then
+			local sender = pendingTradeInvite[player]
+			pendingTradeInvite[player] = nil
+			if not sender or not sender.Parent then
+				return false, "Permintaan trade sudah kadaluarsa."
+			end
+			if not argA then
+				if retentionEventRemote then
+					retentionEventRemote:FireClient(sender, "TradeUpdate", { Active = false }, player.DisplayName .. " menolak trade.")
+				end
+				return true, "Trade ditolak."
+			end
+			local sess: TradeSession = {
+				PlayerA = sender,
+				PlayerB = player,
+				OffersA = {},
+				OffersB = {},
+				ReadyA = false,
+				ReadyB = false,
+			}
+			activeTradeByPlayer[sender] = sess
+			activeTradeByPlayer[player] = sess
+			pushTradeState(sess, "🤝 Trade dimulai! Pilih pet lalu klik SIAP TRADE.")
+			return true, "Trade dimulai!"
+		end
+
+		if action == "ToggleTradePet" and typeof(argA) == "string" then
+			local sess = activeTradeByPlayer[player]
+			if not sess then
+				return false, "Tidak sedang trade."
+			end
+			local owned = false
+			for _, inst in ipairs(profile.PetInventory) do
+				if inst.Uid == argA then
+					owned = true
+					break
+				end
+			end
+			if not owned then
+				return false, "Pet tidak ditemukan."
+			end
+			local myMap = if player == sess.PlayerA then sess.OffersA else sess.OffersB
+			myMap[argA] = if myMap[argA] then nil else true
+			-- Any offer change resets both ready checks for scam safety!
+			sess.ReadyA = false
+			sess.ReadyB = false
+			pushTradeState(sess)
+			return true, "OK"
+		end
+
+		if action == "ConfirmTrade" then
+			local sess = activeTradeByPlayer[player]
+			if not sess then
+				return false, "Tidak sedang trade."
+			end
+			if player == sess.PlayerA then
+				sess.ReadyA = not sess.ReadyA
+			else
+				sess.ReadyB = not sess.ReadyB
+			end
+			if sess.ReadyA and sess.ReadyB then
+				-- Atomic swap!
+				local pA = playerProfiles[sess.PlayerA]
+				local pB = playerProfiles[sess.PlayerB]
+				if pA and pB then
+					local moveToB: { PetInstance } = {}
+					local keepA: { PetInstance } = {}
+					for _, inst in ipairs(pA.PetInventory) do
+						if sess.OffersA[inst.Uid] then
+							table.insert(moveToB, inst)
+						else
+							table.insert(keepA, inst)
+						end
+					end
+					local moveToA: { PetInstance } = {}
+					local keepB: { PetInstance } = {}
+					for _, inst in ipairs(pB.PetInventory) do
+						if sess.OffersB[inst.Uid] then
+							table.insert(moveToA, inst)
+						else
+							table.insert(keepB, inst)
+						end
+					end
+					for _, inst in ipairs(moveToA) do
+						table.insert(keepA, inst)
+						pA.DiscoveredPets[inst.PetId] = true
+					end
+					for _, inst in ipairs(moveToB) do
+						table.insert(keepB, inst)
+						pB.DiscoveredPets[inst.PetId] = true
+					end
+					pA.PetInventory = keepA
+					pB.PetInventory = keepB
+					-- Clean equipped UIDs that were traded away
+					local eqA: { string } = {}
+					for _, u in ipairs(pA.EquippedPetUids) do
+						if not sess.OffersA[u] then
+							table.insert(eqA, u)
+						end
+					end
+					pA.EquippedPetUids = eqA
+					local eqB: { string } = {}
+					for _, u in ipairs(pB.EquippedPetUids) do
+						if not sess.OffersB[u] then
+							table.insert(eqB, u)
+						end
+					end
+					pB.EquippedPetUids = eqB
+					updateLeaderstats(sess.PlayerA, pA)
+					updateLeaderstats(sess.PlayerB, pB)
+					activeTradeByPlayer[sess.PlayerA] = nil
+					activeTradeByPlayer[sess.PlayerB] = nil
+					if retentionEventRemote then
+						retentionEventRemote:FireClient(sess.PlayerA, "TradeComplete", pA, "🤝 TRADE BERHASIL!")
+						retentionEventRemote:FireClient(sess.PlayerB, "TradeComplete", pB, "🤝 TRADE BERHASIL!")
+					end
+					return true, "🤝 Trade berhasil!"
+				end
+			end
+			pushTradeState(sess)
+			return true, "Menunggu konfirmasi partner..."
+		end
+
+		if action == "CancelTrade" then
+			cancelTradeFor(player, "Trade dibatalkan.")
+			return true, "Trade dibatalkan."
+		end
+
+		-- 6) ✨ Buy or Equip Foot Trail!
+		if action == "BuyOrEquipTrail" and typeof(argA) == "string" then
+			local tDef = BounceConfig.GetTrailTier(argA)
+			if tDef.Id ~= argA then
+				return false, "Trail tidak ditemukan.", profile
+			end
+			if profile.OwnedTrails[argA] then
+				profile.EquippedTrail = argA
+				return true, string.format("✨ %s dipasang!", tDef.Name), profile
+			end
+			if profile.Coins < tDef.Cost then
+				return false, string.format("Koin kurang! Butuh %d Coins.", tDef.Cost), profile
+			end
+			profile.Coins -= tDef.Cost
+			profile.OwnedTrails[argA] = true
+			profile.EquippedTrail = argA
+			updateLeaderstats(player, profile)
+			return true, string.format("✨ Berhasil beli & pakai %s!", tDef.Name), profile
+		end
+
+		-- 7) 🔮 Enchant Pet (Endgame Coin Sink — 1.500 Coins per roll!)
+		if action == "EnchantPet" and typeof(argA) == "string" then
+			local targetInst: PetInstance? = nil
+			for _, inst in ipairs(profile.PetInventory) do
+				if inst.Uid == argA then
+					targetInst = inst
+					break
+				end
+			end
+			if not targetInst then
+				return false, "Pet tidak ditemukan di tas!", profile
+			end
+			local cost = BounceConfig.PET_ENCHANT_COST
+			if profile.Coins < cost then
+				return false, string.format("Koin kurang! Butuh %d Coins untuk Enchant.", cost), profile
+			end
+			profile.Coins -= cost
+			local totalW = 0
+			for _, e in ipairs(BounceConfig.PET_ENCHANTS) do
+				totalW += e.Weight
+			end
+			local r = wheelRng:NextNumber(0, totalW)
+			local acc = 0
+			local rolled = BounceConfig.PET_ENCHANTS[1]
+			for _, e in ipairs(BounceConfig.PET_ENCHANTS) do
+				acc += e.Weight
+				if r <= acc then
+					rolled = e
+					break
+				end
+			end
+			targetInst.Enchant = rolled.Id
+			updateLeaderstats(player, profile)
+			local pDef = BounceConfig.GetPetDef(targetInst.PetId)
+			local pNm = if pDef then pDef.Name else "Pet"
+			if rolled.Id == "GodlyIII" then
+				broadcastGlobalFlex(
+					player.DisplayName,
+					string.format("👑 %s DAPAT ENCHANT GODLY DI PET %s!!", player.DisplayName, pNm),
+					rolled.Color
+				)
+			end
+			return true, string.format("🔮 %s dapat Enchant: %s %s!", pNm, rolled.Icon, rolled.Name), {
+				Profile = profile,
+				Enchant = rolled,
+			}
+		end
+
+		-- 8) 📍 Complete Onboarding Tutorial (+500 Coins!)
+		if action == "CompleteTutorial" then
+			if profile.TutorialCompleted then
+				return true, "Tutorial sudah selesai.", profile
+			end
+			profile.TutorialCompleted = true
+			profile.Coins += 500
+			updateLeaderstats(player, profile)
+			return true, "📍 TUTORIAL SELESAI! Hadiah +500 Coins!", profile
+		end
+
+		-- 9) 👾 Sky Boss Piñata Smashed in Flight!
+		if action == "SkyBossDefeated" and typeof(argA) == "number" then
+			local alt = math.clamp(math.floor(argA), 100, 50000)
+			local coinReward = math.floor(350 + alt * 0.35) * (if profile.HasDoubleCoins then 2 else 1)
+			profile.Coins += coinReward
+			profile.SeasonXP += 120
+			local now = os.time()
+			local baseEnd = if profile.LuckPotionEndsAt > now then profile.LuckPotionEndsAt else now
+			profile.LuckPotionMult = math.max(if profile.LuckPotionEndsAt > now then profile.LuckPotionMult else 1.0, 2.0)
+			profile.LuckPotionEndsAt = baseEnd + 120 -- +2 min free Luck x2!
+			updateLeaderstats(player, profile)
+			return true, string.format("👾 SKY BOSS PECAH! +%d Coins & +2m Luck x2!", coinReward), profile
+		end
+
+		return false, "Aksi tidak dikenal."
+	end
+
+	-- =========================================================================
+	-- 🔮 3D TRAVELING MERCHANT BOOTH SPAWNER & 🏁 60s BOING TOURNAMENT ENGINE!
+	-- =========================================================================
+	local function despawnMerchantBooth(): ()
+		local lw = Workspace:FindFirstChild("LobbyWorld")
+		local old = if lw then lw:FindFirstChild("TravelingMerchantStand") else nil
+		if old then
+			old:Destroy()
+		end
+	end
+
+	local function spawnMerchantBooth(): ()
+		despawnMerchantBooth()
+		local lw = Workspace:FindFirstChild("LobbyWorld")
+		if not lw then return end
+
+		local mFolder = Instance.new("Folder")
+		mFolder.Name = "TravelingMerchantStand"
+		mFolder.Parent = lw
+
+		-- Clean open spot in Lobby Plaza (zero booth, zero bench clipping — just the Mysterious NPC!)
+		local lobbyCenter = Vector3.new(BounceConfig.BED_CENTER.X + 700, 0, BounceConfig.BED_CENTER.Z + 700)
+		local mPos = Vector3.new(lobbyCenter.X - 12, -0.75, lobbyCenter.Z + 22)
+		local mCF = CFrame.lookAt(mPos, Vector3.new(lobbyCenter.X, -0.75, lobbyCenter.Z))
+
+		-- Sleek thin glowing arcane rune disc flat on the cobblestones beneath his feet!
+		local runeDisc = Instance.new("Part")
+		runeDisc.Name = "MerchantRuneCircle"
+		runeDisc.Shape = Enum.PartType.Cylinder
+		runeDisc.Size = Vector3.new(0.14, 6.2, 6.2)
+		runeDisc.CFrame = mCF * CFrame.new(0, 0.08, 0) * CFrame.Angles(0, 0, math.rad(90))
+		runeDisc.Color = Color3.fromRGB(178, 72, 255)
+		runeDisc.Material = Enum.Material.Neon
+		runeDisc.Transparency = 0.45
+		runeDisc.Anchored = true
+		runeDisc.CanCollide = false
+		runeDisc.Parent = mFolder
+
+		-- Spawn REAL R15 Roblox Humanoid NPC Avatar (like our Shopkeepers & Coach Boing!)
+		local anchorPart: BasePart? = nil
+		local headPart: BasePart? = nil
+		local desc = Instance.new("HumanoidDescription")
+		desc.HeadColor = Color3.fromRGB(238, 198, 168)
+		desc.TorsoColor = Color3.fromRGB(48, 22, 92)
+		desc.LeftArmColor = Color3.fromRGB(62, 30, 118)
+		desc.RightArmColor = Color3.fromRGB(62, 30, 118)
+		desc.LeftLegColor = Color3.fromRGB(28, 20, 52)
+		desc.RightLegColor = Color3.fromRGB(28, 20, 52)
+
+		local okRig, rig = pcall(function()
+			return Players:CreateHumanoidModelFromDescription(desc, Enum.HumanoidRigType.R15)
+		end)
+		if okRig and rig and rig:IsA("Model") then
+			rig.Name = "TravelingMerchantNPC"
+			local hum = rig:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+				hum.PlatformStand = true
+			end
+			for _, d in ipairs(rig:GetDescendants()) do
+				if d:IsA("BasePart") then
+					d.CanCollide = false
+					d.Massless = true
+				end
+			end
+			local hrp = rig:FindFirstChild("HumanoidRootPart")
+			if hrp and hrp:IsA("BasePart") then
+				hrp.Anchored = true
+				anchorPart = hrp
+			end
+			rig:PivotTo(mCF * CFrame.new(0, 2.9, 0))
+			rig.Parent = mFolder
+
+			local hd = rig:FindFirstChild("Head")
+			if hd and hd:IsA("BasePart") then
+				headPart = hd
+				-- Pointed Mysterious Wizard Brim & Cone Hat welded cleanly to Head!
+				local brim = Instance.new("Part")
+				brim.Name = "WizardBrim"
+				brim.Shape = Enum.PartType.Cylinder
+				brim.Size = Vector3.new(0.22, 2.8, 2.8)
+				brim.CFrame = hd.CFrame * CFrame.new(0, 0.72, 0) * CFrame.Angles(0, 0, math.rad(90))
+				brim.Color = Color3.fromRGB(48, 20, 96)
+				brim.Material = Enum.Material.SmoothPlastic
+				brim.CanCollide = false
+				brim.Massless = true
+				brim.Parent = rig
+				local w1 = Instance.new("WeldConstraint")
+				w1.Part0 = hd
+				w1.Part1 = brim
+				w1.Parent = brim
+
+				local hatBand = Instance.new("Part")
+				hatBand.Name = "WizardBand"
+				hatBand.Shape = Enum.PartType.Cylinder
+				hatBand.Size = Vector3.new(0.28, 1.55, 1.55)
+				hatBand.CFrame = hd.CFrame * CFrame.new(0, 0.94, 0) * CFrame.Angles(0, 0, math.rad(90))
+				hatBand.Color = Color3.fromRGB(255, 206, 52)
+				hatBand.Material = Enum.Material.Neon
+				hatBand.CanCollide = false
+				hatBand.Massless = true
+				hatBand.Parent = rig
+				local w2 = Instance.new("WeldConstraint")
+				w2.Part0 = hd
+				w2.Part1 = hatBand
+				w2.Parent = hatBand
+
+				local cone = Instance.new("Part")
+				cone.Name = "WizardTip"
+				cone.Size = Vector3.new(1.1, 1.45, 1.1)
+				cone.CFrame = hd.CFrame * CFrame.new(0, 1.65, 0.12) * CFrame.Angles(math.rad(-14), 0, 0)
+				cone.Color = Color3.fromRGB(58, 24, 114)
+				cone.Material = Enum.Material.SmoothPlastic
+				cone.CanCollide = false
+				cone.Massless = true
+				cone.Parent = rig
+				local mesh = Instance.new("SpecialMesh")
+				mesh.MeshType = Enum.MeshType.FileMesh
+				mesh.MeshId = "rbxassetid://1033714"
+				mesh.Scale = Vector3.new(0.85, 1.7, 0.85)
+				mesh.Parent = cone
+				local w3 = Instance.new("WeldConstraint")
+				w3.Part0 = hd
+				w3.Part1 = cone
+				w3.Parent = cone
+			end
+
+			-- Glowing Merchant Treasure Backpack welded to UpperTorso!
+			local uTorso = rig:FindFirstChild("UpperTorso")
+			if uTorso and uTorso:IsA("BasePart") then
+				local pack = Instance.new("Part")
+				pack.Name = "MerchantTreasurePack"
+				pack.Size = Vector3.new(1.7, 2.0, 1.1)
+				pack.CFrame = uTorso.CFrame * CFrame.new(0, 0.15, 0.95)
+				pack.Color = Color3.fromRGB(142, 78, 36)
+				pack.Material = Enum.Material.WoodPlanks
+				pack.CanCollide = false
+				pack.Massless = true
+				pack.Parent = rig
+				local wp = Instance.new("WeldConstraint")
+				wp.Part0 = uTorso
+				wp.Part1 = pack
+				wp.Parent = pack
+
+				local orb = Instance.new("Part")
+				orb.Name = "MerchantLanternOrb"
+				orb.Shape = Enum.PartType.Ball
+				orb.Size = Vector3.new(0.75, 0.75, 0.75)
+				orb.CFrame = uTorso.CFrame * CFrame.new(0, 1.45, 0.95)
+				orb.Color = Color3.fromRGB(255, 224, 82)
+				orb.Material = Enum.Material.Neon
+				orb.CanCollide = false
+				orb.Massless = true
+				orb.Parent = rig
+				local wo = Instance.new("WeldConstraint")
+				wo.Part0 = uTorso
+				wo.Part1 = orb
+				wo.Parent = orb
+			end
+
+			-- Inviting waving hand animation!
+			local rArm = rig:FindFirstChild("RightUpperArm")
+			local rSh = if rArm then rArm:FindFirstChild("RightShoulder") else nil
+			if rSh and rSh:IsA("Motor6D") then
+				local baseC0 = rSh.C0
+				task.spawn(function()
+					local ph = 0
+					while rig.Parent do
+						ph += 0.08
+						rSh.C0 = baseC0 * CFrame.Angles(math.rad(-22), 0, math.rad(122 + math.sin(ph * 2.4) * 18))
+						task.wait(0.035)
+					end
+				end)
+			end
+		end
+
+		if not anchorPart then
+			anchorPart = runeDisc
+		end
+		if not headPart then
+			headPart = anchorPart
+		end
+
+		local spk = Instance.new("Sparkles")
+		spk.SparkleColor = Color3.fromRGB(255, 212, 62)
+		spk.Parent = anchorPart
+
+		local pr = Instance.new("ProximityPrompt")
+		pr.Name = "MerchantPrompt"
+		pr.ActionText = "Buka Toko Diskon Langka!"
+		pr.ObjectText = "🔮 PEDAGANG MISTERIUS (STOK TERBATAS!)"
+		pr.HoldDuration = 0
+		pr.MaxActivationDistance = 15
+		pr.RequiresLineOfSight = false
+		pr.Parent = anchorPart
+
+		local mBB = Instance.new("BillboardGui")
+		mBB.Size = UDim2.new(7.4, 0, 2.2, 0)
+		mBB.StudsOffset = Vector3.new(0, 3.3, 0)
+		mBB.MaxDistance = 68
+		mBB.LightInfluence = 0
+		mBB.Parent = headPart
+		local mLbl = Instance.new("TextLabel")
+		mLbl.Size = UDim2.fromScale(1, 1)
+		mLbl.BackgroundColor3 = Color3.fromRGB(36, 16, 72)
+		mLbl.Font = Enum.Font.GothamBlack
+		mLbl.Text = "🔮 PEDAGANG MISTERIUS!\n💎 ITEM LANGKA PAKAI KOIN!"
+		mLbl.TextColor3 = Color3.fromRGB(255, 228, 92)
+		mLbl.TextScaled = true
+		mLbl.Parent = mBB
+		local mCor = Instance.new("UICorner")
+		mCor.CornerRadius = UDim.new(0.24, 0)
+		mCor.Parent = mLbl
+		local mStr = Instance.new("UIStroke")
+		mStr.Color = Color3.fromRGB(255, 92, 215)
+		mStr.Thickness = 2.4
+		mStr.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		mStr.Parent = mLbl
+	end
+
+	local function activateMerchantVisit(): ()
+		local pool = table.clone(BounceConfig.MERCHANT_OFFERS)
+		merchantOfferIds = {}
+		for _ = 1, math.min(3, #pool) do
+			local pickIdx = math.random(1, #pool)
+			table.insert(merchantOfferIds, pool[pickIdx].Id)
+			table.remove(pool, pickIdx)
+		end
+		table.clear(merchantBoughtByPlayer)
+		merchantActive = true
+		merchantEndsAt = os.time() + BounceConfig.MERCHANT_DURATION_SEC
+		merchantNextAt = merchantEndsAt + BounceConfig.MERCHANT_INTERVAL_SEC
+		spawnMerchantBooth()
+		broadcastGlobalFlex("Server", "🔮 PEDAGANG MISTERIUS MUNCUL DI LOBBY! Item Langka Pakai Koin (2,5 Menit)!!", Color3.fromRGB(185, 86, 255))
+		if retentionEventRemote then
+			retentionEventRemote:FireAllClients("MerchantUpdate", {
+				Active = true,
+				EndsAt = merchantEndsAt,
+				NextAt = merchantNextAt,
+				OfferIds = merchantOfferIds,
+				Bought = {},
+			})
+		end
+	end
+	triggerMerchantNowFn = activateMerchantVisit
+
+	local function buildTournamentTop(): { { Name: string, Height: number, Player: Player } }
+		local rows: { { Name: string, Height: number, Player: Player } } = {}
+		for plr, sc in pairs(tournamentScores) do
+			if plr.Parent and sc > 0 then
+				table.insert(rows, { Name = plr.DisplayName, Height = sc, Player = plr })
+			end
+		end
+		table.sort(rows, function(a, b) return a.Height > b.Height end)
+		return rows
+	end
+
+	local function serializeTop(rows: { { Name: string, Height: number, Player: Player } }): { { Name: string, Height: number } }
+		local out: { { Name: string, Height: number } } = {}
+		for i = 1, math.min(3, #rows) do
+			table.insert(out, { Name = rows[i].Name, Height = rows[i].Height })
+		end
+		return out
+	end
+
+	local function startTournamentNow(): ()
+		table.clear(tournamentScores)
+		tournamentActive = true
+		tournamentEndsAt = os.time() + BounceConfig.TOURNAMENT_DURATION_SEC
+		tournamentNextAt = tournamentEndsAt + BounceConfig.TOURNAMENT_INTERVAL_SEC
+		broadcastGlobalFlex("Server", "🏁 BOING TOURNAMENT 60 DETIK DIMULAI!! Loncat setinggi mungkin buat Juara #1!", Color3.fromRGB(255, 198, 48))
+		if retentionEventRemote then
+			retentionEventRemote:FireAllClients("TournamentUpdate", {
+				Active = true,
+				EndsAt = tournamentEndsAt,
+				NextAt = tournamentNextAt,
+				Top = {},
+			})
+		end
+	end
+	triggerTournamentNowFn = startTournamentNow
+
+	-- Scheduler for both Traveling Merchant & 60s BOING TOURNAMENT!
+	task.spawn(function()
+		while true do
+			task.wait(2)
+			local now = os.time()
+
+			-- Merchant lifecycle
+			if merchantActive and now >= merchantEndsAt then
+				merchantActive = false
+				despawnMerchantBooth()
+				if retentionEventRemote then
+					retentionEventRemote:FireAllClients("MerchantUpdate", { Active = false, EndsAt = 0, NextAt = merchantNextAt, OfferIds = {}, Bought = {} })
+				end
+			elseif not merchantActive and now >= merchantNextAt then
+				activateMerchantVisit()
+			end
+
+			-- Tournament lifecycle
+			if tournamentActive then
+				local rows = buildTournamentTop()
+				if now >= tournamentEndsAt then
+					tournamentActive = false
+					for rank = 1, math.min(3, #rows) do
+						local w = rows[rank]
+						local prize = BounceConfig.TOURNAMENT_PRIZES[rank]
+						local prof = playerProfiles[w.Player]
+						if prize and prof then
+							prof.Coins += prize.Coins
+							prof.WheelSpins += prize.WheelSpins
+							updateLeaderstats(w.Player, prof)
+							if retentionEventRemote then
+								retentionEventRemote:FireClient(w.Player, "TournamentWon", {
+									Rank = rank,
+									Label = prize.Label,
+									Height = w.Height,
+									Profile = prof,
+								})
+							end
+						end
+					end
+					if #rows > 0 then
+						broadcastGlobalFlex(
+							rows[1].Name,
+							string.format("🏆 JUARA #1 TURNAMEN BOING: %s (%dm)!!", rows[1].Name, rows[1].Height),
+							Color3.fromRGB(255, 212, 54)
+						)
+					end
+					if retentionEventRemote then
+						retentionEventRemote:FireAllClients("TournamentUpdate", { Active = false, EndsAt = 0, NextAt = tournamentNextAt, Top = {} })
+					end
+				elseif retentionEventRemote then
+					retentionEventRemote:FireAllClients("TournamentUpdate", {
+						Active = true,
+						EndsAt = tournamentEndsAt,
+						NextAt = tournamentNextAt,
+						Top = serializeTop(rows),
+					})
+				end
+			elseif now >= tournamentNextAt then
+				startTournamentNow()
+			end
+		end
+	end)
 end

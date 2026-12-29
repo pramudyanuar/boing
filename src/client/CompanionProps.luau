@@ -4,12 +4,19 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local BounceConfig = require(ReplicatedStorage:WaitForChild("BounceConfig"))
 
+export type ActivePetEntry = {
+	Uid: string,
+	PetId: string,
+	Evolve: number,
+}
+
 export type CompanionPropsHandle = {
 	UpdateAlarmCompanion: (self: CompanionPropsHandle, dt: number, hrp: BasePart, altitudeMeters: number, visible: boolean) -> (),
 	SetRocketBackpack: (self: CompanionPropsHandle, character: Model?, enabled: boolean) -> (),
 	SetPlayerWings: (self: CompanionPropsHandle, character: Model?, hasWings: boolean, color: Color3?, material: Enum.Material?, wingId: string?) -> (),
 	SetPlayerShoes: (self: CompanionPropsHandle, character: Model?, shoeId: string, accentColor: Color3?) -> (),
-	SetActivePet: (self: CompanionPropsHandle, petId: string, evolveLevel: number?) -> (),
+	SetPlayerTrail: (self: CompanionPropsHandle, character: Model?, trailId: string) -> (),
+	SetActivePets: (self: CompanionPropsHandle, pets: { ActivePetEntry }) -> (),
 	UpdateActivePet: (self: CompanionPropsHandle, dt: number, hrp: BasePart) -> (),
 	Destroy: (self: CompanionPropsHandle) -> (),
 }
@@ -395,12 +402,15 @@ function CompanionProps.Create(): CompanionPropsHandle
 		end
 		if wingTpl and wingTpl:IsA("Model") then
 			local cl = wingTpl:Clone()
-			local sc = 0.92
+			-- Majestic wide wingspan scaled cleanly for Roblox R15/R6 avatars!
+			local sc = if wingId == "SayapDewa" then 0.86
+				elseif wingId == "SayapGalaksi" or wingId == "SayapJet" then 0.84
+				elseif wingId == "SayapKupu" then 0.92
+				else 0.88
+			-- NOTE: Model:ScaleTo() in Roblox already scales SpecialMesh.Scale automatically — NEVER double-scale!
 			cl:ScaleTo(sc)
 			for _, d in ipairs(cl:GetDescendants()) do
-				if d:IsA("SpecialMesh") then
-					d.Scale = d.Scale * sc
-				elseif d:IsA("BasePart") then
+				if d:IsA("BasePart") then
 					d.Anchored = false
 					d.CanCollide = false
 					d.CanTouch = false
@@ -408,29 +418,61 @@ function CompanionProps.Create(): CompanionPropsHandle
 					d.Massless = true
 				end
 			end
-			local baseTorsoCF = torso.CFrame * CFrame.new(0, 0.15, 0.82)
+			local shoulderRel = CFrame.new(0, 0.35, 0.72)
+			local baseTorsoCF = torso.CFrame * shoulderRel
 			cl:PivotTo(baseTorsoCF)
 
 			local wingLJoint: Weld? = nil
 			local wingRJoint: Weld? = nil
-			local wingLBaseC0: CFrame? = nil
-			local wingRBaseC0: CFrame? = nil
+			local wingLFromShoulder: CFrame? = nil
+			local wingRFromShoulder: CFrame? = nil
+
+			local isSparkleWing = (wingId == "SayapMalaikat" or wingId == "SayapJet" or wingId == "SayapNaga" or wingId == "SayapGalaksi" or wingId == "SayapDewa")
 
 			for _, d in ipairs(cl:GetDescendants()) do
 				if d:IsA("BasePart") then
 					d.Parent = wm
 					if d.Name == "Wing_Left" or d.Name == "Wing_Right" then
+						-- Twinkling star-dust sparkles drifting gently off the sculpted feathers!
+						if isSparkleWing then
+							local emitter = Instance.new("ParticleEmitter")
+							emitter.Name = "WingStarDust"
+							emitter.Rate = if wingId == "SayapDewa" then 14 else 9
+							emitter.Lifetime = NumberRange.new(0.55, 1.15)
+							emitter.Speed = NumberRange.new(0.6, 2.2)
+							emitter.SpreadAngle = Vector2.new(180, 180)
+							emitter.Drag = 2.0
+							emitter.LightEmission = 1.0
+							emitter.Size = NumberSequence.new({
+								NumberSequenceKeypoint.new(0, 0.0),
+								NumberSequenceKeypoint.new(0.25, if wingId == "SayapDewa" then 0.42 else 0.34),
+								NumberSequenceKeypoint.new(1, 0.0),
+							})
+							emitter.Transparency = NumberSequence.new({
+								NumberSequenceKeypoint.new(0, 0.1),
+								NumberSequenceKeypoint.new(0.7, 0.35),
+								NumberSequenceKeypoint.new(1, 1.0),
+							})
+							emitter.Color = ColorSequence.new({
+								ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 252, 225)),
+								ColorSequenceKeypoint.new(0.5, wCol),
+								ColorSequenceKeypoint.new(1, wCol),
+							})
+							emitter.Parent = d
+						end
+
 						local w = Instance.new("Weld")
 						w.Part0 = torso
 						w.Part1 = d
-						w.C0 = torso.CFrame:ToObjectSpace(d.CFrame)
+						local baseC0 = torso.CFrame:ToObjectSpace(d.CFrame)
+						w.C0 = baseC0
 						w.Parent = d
 						if d.Name == "Wing_Left" then
 							wingLJoint = w
-							wingLBaseC0 = w.C0
+							wingLFromShoulder = shoulderRel:ToObjectSpace(baseC0)
 						else
 							wingRJoint = w
-							wingRBaseC0 = w.C0
+							wingRFromShoulder = shoulderRel:ToObjectSpace(baseC0)
 						end
 					else
 						local wc = Instance.new("WeldConstraint")
@@ -442,16 +484,20 @@ function CompanionProps.Create(): CompanionPropsHandle
 			end
 			cl:Destroy()
 
-			-- Live smooth flapping loop on Wing_Left & Wing_Right!
-			if wingLJoint and wingRJoint and wingLBaseC0 and wingRBaseC0 then
+			-- Live anatomical shoulder-pivoted flapping loop on Wing_Left & Wing_Right!
+			if wingLJoint and wingRJoint and wingLFromShoulder and wingRFromShoulder then
+				local isJetpack = (wingId == "SayapKupu")
+				local flapAmp = if isJetpack then math.rad(4) else math.rad(15)
+				local flapFreq = if isJetpack then 8.0 else 5.2
 				task.spawn(function()
 					local t = 0
 					while wm.Parent ~= nil and wingLJoint.Parent ~= nil and wingRJoint.Parent ~= nil do
 						local dt = task.wait(1 / 30)
-						t += dt * 6.5
-						local flap = math.sin(t) * math.rad(16)
-						wingLJoint.C0 = wingLBaseC0 * CFrame.Angles(0, flap, 0)
-						wingRJoint.C0 = wingRBaseC0 * CFrame.Angles(0, -flap, 0)
+						t += dt * flapFreq
+						local flap = math.sin(t) * flapAmp
+						local sweepBack = math.rad(8) + flap
+						wingLJoint.C0 = shoulderRel * CFrame.Angles(0, sweepBack, 0) * wingLFromShoulder
+						wingRJoint.C0 = shoulderRel * CFrame.Angles(0, -sweepBack, 0) * wingRFromShoulder
 					end
 				end)
 			end
@@ -519,7 +565,8 @@ function CompanionProps.Create(): CompanionPropsHandle
 		local isR6 = (leftFoot ~= nil and leftFoot.Name == "Left Leg")
 		local footBottomY = if isR6 then -0.82 else -0.18
 		local mainCol = accentColor or SKY_BLUE
-		local isCosmic = (shoeId == "SepatuKosmik")
+		local isHighTierGlow = (shoeId == "SepatuRoket" or shoeId == "SepatuPetir" or shoeId == "SepatuNaga" or shoeId == "SepatuKosmik" or shoeId == "SepatuDewa")
+		local isCosmic = (shoeId == "SepatuKosmik" or shoeId == "SepatuDewa")
 		local isRocket = (shoeId == "SepatuRoket")
 		local isSpring = (shoeId == "SepatuPer")
 		local isSandal = (shoeId == "SandalJepit")
@@ -530,35 +577,74 @@ function CompanionProps.Create(): CompanionPropsHandle
 		local shoeLeftTpl = if propModels then propModels:FindFirstChild("Shoe_Left") else nil
 		local shoeRightTpl = if propModels then propModels:FindFirstChild("Shoe_Right") else nil
 
+		local hrp = character:FindFirstChild("HumanoidRootPart")
+		local hum = character:FindFirstChildOfClass("Humanoid")
+
 		for _, foot in ipairs(feet) do
 			local isLeft = (foot == leftFoot)
 			local chosenTpl = tierShoeTpl or (if isLeft then shoeLeftTpl else shoeRightTpl)
 			if chosenTpl and chosenTpl:IsA("Model") then
-				local cl = chosenTpl:Clone()
-				local sc = 0.42
-				cl:ScaleTo(sc)
-				for _, d in ipairs(cl:GetDescendants()) do
-					if d:IsA("SpecialMesh") then
-						d.Scale = d.Scale * sc
-					elseif d:IsA("BasePart") then
-						d.Anchored = false
-						d.CanCollide = false
-						d.CanTouch = false
-						d.CanQuery = false
-						d.Massless = true
-					end
-				end
-				cl:PivotTo(foot.CFrame * CFrame.new(0, footBottomY - 0.14, -0.08))
-				for _, d in ipairs(cl:GetDescendants()) do
+				-- Scale explicitly ONCE (NEVER combine Model:ScaleTo + SpecialMesh.Scale!)
+				-- Auto-fit snugly to Roblox foot proportions (~1.12 studs wide x ~1.75 studs long — ZERO clown shoes!)
+				local tplParts: { BasePart } = {}
+				local maxSrcX = 2.4
+				for _, d in ipairs(chosenTpl:GetDescendants()) do
 					if d:IsA("BasePart") then
-						d.Parent = sm
-						local weld = Instance.new("WeldConstraint")
-						weld.Part0 = foot
-						weld.Part1 = d
-						weld.Parent = d
+						table.insert(tplParts, d)
+						if d.Size.X > maxSrcX then
+							maxSrcX = d.Size.X
+						end
 					end
 				end
-				cl:Destroy()
+				local targetWidth = if isSandal then 1.08 else 1.18
+				local sc = math.clamp(targetWidth / math.max(maxSrcX, 1.8), 0.36, 0.46)
+
+				-- Compute exact floor sole offset relative to this foot (works cleanly on R15, R6 & bulky armor bundles!)
+				local soleOffsetY = -foot.Size.Y * 0.5 - 0.02
+				if hrp and hrp:IsA("BasePart") and hum and hum.FloorMaterial ~= Enum.Material.Air then
+					local floorY = if isR6 then (hrp.Position.Y - 3.0) else (hrp.Position.Y - (hum.HipHeight + hrp.Size.Y * 0.5))
+					local exactDelta = floorY - foot.Position.Y
+					if exactDelta < soleOffsetY and exactDelta > -2.2 then
+						soleOffsetY = exactDelta - 0.01
+					end
+				end
+
+				local addedSparkle = false
+				for _, srcPart in ipairs(tplParts) do
+					local clonedPart = srcPart:Clone()
+					clonedPart.Anchored = false
+					clonedPart.CanCollide = false
+					clonedPart.CanTouch = false
+					clonedPart.CanQuery = false
+					clonedPart.CastShadow = true
+					clonedPart.Massless = true
+
+					local scaledSize = srcPart.Size * sc
+					clonedPart.Size = scaledSize
+					local mesh = clonedPart:FindFirstChildOfClass("SpecialMesh")
+					if mesh then
+						local srcMesh = srcPart:FindFirstChildOfClass("SpecialMesh")
+						mesh.Scale = if srcMesh then srcMesh.Scale * sc else Vector3.new(sc, sc, sc)
+					end
+
+					-- Each single-part shoe mesh is centered around (0,0,0), so placing its center at soleOffsetY + scaledSize.Y * 0.5
+					-- guarantees the shoe sole rests DEAD-FLUSH on the ground / bottom of the foot (ZERO floating!)
+					local relY = soleOffsetY + scaledSize.Y * 0.5
+					clonedPart.CFrame = foot.CFrame * CFrame.new(0, relY, -0.14)
+					clonedPart.Parent = sm
+
+					local weld = Instance.new("WeldConstraint")
+					weld.Part0 = foot
+					weld.Part1 = clonedPart
+					weld.Parent = clonedPart
+
+					if isHighTierGlow and not addedSparkle then
+						addedSparkle = true
+						local spk = Instance.new("Sparkles")
+						spk.SparkleColor = mainCol
+						spk.Parent = clonedPart
+					end
+				end
 				continue
 			end
 
@@ -646,160 +732,214 @@ function CompanionProps.Create(): CompanionPropsHandle
 	end
 
 	-- =========================================================================
-	-- 5. FLOATING 3D PET COMPANION (Follows player smoothly in Lobby & Space!)
+	-- 5. MULTI-PET 3D FORMATION (Up to 5 Floating Pets flying in an arc!)
 	-- =========================================================================
-	local petModel: Model? = nil
-	local petRoot: Part? = nil
-	local petNameLabel: TextLabel? = nil
-	local petSparkle: Sparkles? = nil
-	local currentPetId = ""
-	local currentPetEvolve = 0
-	local petBobTime = 0
-	local petCurrentPos: Vector3? = nil
+	type SpawnedPet = {
+		Model: Model,
+		Root: Part,
+		NameLabel: TextLabel?,
+		Sparkle: Sparkles?,
+		Evolve: number,
+		CurrentPos: Vector3?,
+		Phase: number,
+	}
 
-	local function destroyPet(): ()
-		if petModel then
-			petModel:Destroy()
-			petModel = nil
-			petRoot = nil
-			petNameLabel = nil
-			petSparkle = nil
+	local PET_FORMATION_OFFSETS: { Vector3 } = {
+		Vector3.new(-3.2, 1.35, 1.2),
+		Vector3.new(3.2, 1.35, 1.2),
+		Vector3.new(0.0, 2.55, 2.9),
+		Vector3.new(-4.9, 2.25, 2.7),
+		Vector3.new(4.9, 2.25, 2.7),
+	}
+
+	local spawnedPets: { SpawnedPet } = {}
+	local activePetsSignature = ""
+	local petBobTime = 0
+
+	local function destroyAllPets(): ()
+		for _, sp in ipairs(spawnedPets) do
+			if sp.Model then
+				sp.Model:Destroy()
+			end
+		end
+		table.clear(spawnedPets)
+		local oldFolder = Workspace:FindFirstChild("EquippedPetCompanions")
+		if oldFolder then
+			oldFolder:Destroy()
+		end
+		local legacyPet = Workspace:FindFirstChild("EquippedPetCompanion")
+		if legacyPet then
+			legacyPet:Destroy()
 		end
 	end
 
-	function handle:SetActivePet(petId: string, evolveLevel: number?)
-		local evLvl = evolveLevel or 0
-		if petId == currentPetId and evLvl == currentPetEvolve then
-			return
-		end
-		currentPetId = petId
-		currentPetEvolve = evLvl
-		destroyPet()
-		if petId == "" then
-			return
-		end
-
-		local def = BounceConfig.GetPetDef(petId)
+	local function buildOnePetModel(folder: Folder, entry: ActivePetEntry, slotIdx: number): SpawnedPet?
+		local def = BounceConfig.GetPetDef(entry.PetId)
 		if not def then
-			return
+			return nil
 		end
+		local evLvl = entry.Evolve or 0
+		local evScale = if evLvl >= 2 then 1.18 elseif evLvl == 1 then 1.09 else 1.0
 
-		local existingPet = Workspace:FindFirstChild("EquippedPetCompanion")
-		if existingPet then
-			existingPet:Destroy()
-		end
+		local pm: Model
+		local body: Part
 
-		local pm = Instance.new("Model")
-		pm.Name = "EquippedPetCompanion"
-		pm.Parent = Workspace
-		petModel = pm
+		-- Prefer sculpted Blender 3D Kawaii Chibi Pet mesh from ReplicatedStorage/PropModels!
+		local propModels = ReplicatedStorage:FindFirstChild("PropModels")
+		local petTpl = if propModels then propModels:FindFirstChild("Pet_" .. def.Id) else nil
+		local tplPart = if petTpl and petTpl:IsA("Model") then petTpl:FindFirstChildWhichIsA("Part", true) else nil
 
-		local evScale = if evLvl >= 2 then 1.22 elseif evLvl == 1 then 1.12 else 1.0
-		local baseSize = if def.Style == "Pillow" then Vector3.new(2.0, 1.4, 1.2) else Vector3.new(1.85, 1.85, 1.85)
-		local bodyCol = if evLvl == 1 then Color3.fromRGB(255, 206, 58) else def.BodyColor
-		local bodyMat = if evLvl >= 2 or def.Rarity == "LEGENDARY" or def.Rarity == "MYTHIC" or def.Style == "Comet"
-			then Enum.Material.Neon
-			elseif evLvl == 1 then Enum.Material.Metal
-			else Enum.Material.SmoothPlastic
+		if petTpl and petTpl:IsA("Model") and tplPart then
+			pm = petTpl:Clone()
+			pm.Name = "Pet_" .. tostring(slotIdx) .. "_" .. def.Id
+			local firstPart: Part? = nil
+			local meshScale = 0.88 * evScale
 
-		local body = makePropPart({
-			Name = "PetBody",
-			Shape = if def.Style == "Pillow" then Enum.PartType.Block else Enum.PartType.Ball,
-			Size = baseSize * evScale,
-			Color = bodyCol,
-			Material = bodyMat,
-			Anchored = true,
-			Parent = pm,
-		})
-		pm.PrimaryPart = body
-		petRoot = body
+			for _, d in ipairs(pm:GetDescendants()) do
+				if d:IsA("Part") then
+					d.Anchored = true
+					d.CanCollide = false
+					d.CanTouch = false
+					d.CanQuery = false
+					d.CastShadow = false
+					d.Massless = true
+					d.Size = d.Size * meshScale
 
-		local function attachPart(p: Part, localCF: CFrame): ()
-			p.Anchored = false
-			p.CFrame = body.CFrame * localCF
-			local w = Instance.new("WeldConstraint")
-			w.Part0 = body
-			w.Part1 = p
-			w.Parent = p
-		end
+					local sm = d:FindFirstChildOfClass("SpecialMesh")
+					if sm then
+						sm.Scale = sm.Scale * meshScale
+						if evLvl == 1 then
+							-- ✨ GOLDEN EVOLVE: keep sculpted eyes & details via VertexColor gold tint!
+							sm.VertexColor = Vector3.new(1.55, 1.24, 0.42)
+							d.Material = Enum.Material.SmoothPlastic
+						elseif evLvl >= 2 then
+							-- 🌈 RAINBOW EVOLVE: keep sculpted eyes & details while cycling VertexColor!
+							sm.VertexColor = Vector3.new(1.45, 0.65, 1.55)
+							d.Material = Enum.Material.SmoothPlastic
+						else
+							d.Color = Color3.fromRGB(255, 255, 255)
+							d.Material = Enum.Material.SmoothPlastic
+						end
+					end
 
-		-- Cute glossy eyes facing forward (-Z)
-		for _, ex in ipairs({ -0.36, 0.36 }) do
-			local eye = makePropPart({
-				Name = "Eye",
-				Shape = Enum.PartType.Ball,
-				Size = Vector3.new(0.28, 0.32, 0.18),
-				Color = Color3.fromRGB(22, 20, 38),
-				Anchored = false,
+					if not firstPart then
+						firstPart = d
+					end
+				end
+			end
+
+			body = firstPart :: Part
+			pm.PrimaryPart = body
+			pm.Parent = folder
+		else
+			pm = Instance.new("Model")
+			pm.Name = "Pet_" .. tostring(slotIdx) .. "_" .. def.Id
+			pm.Parent = folder
+
+			local baseSize = if def.Style == "Pillow" then Vector3.new(1.9, 1.35, 1.15) else Vector3.new(1.75, 1.75, 1.75)
+			local bodyCol = if evLvl == 1 then Color3.fromRGB(255, 206, 58) else def.BodyColor
+			local bodyMat = if evLvl >= 2 or def.Rarity == "LEGENDARY" or def.Rarity == "MYTHIC" or def.Style == "Comet"
+				then Enum.Material.Neon
+				elseif evLvl == 1 then Enum.Material.Metal
+				else Enum.Material.SmoothPlastic
+
+			body = makePropPart({
+				Name = "PetBody",
+				Shape = if def.Style == "Pillow" then Enum.PartType.Block else Enum.PartType.Ball,
+				Size = baseSize * evScale,
+				Color = bodyCol,
+				Material = bodyMat,
+				Anchored = true,
 				Parent = pm,
 			})
-			attachPart(eye, CFrame.new(ex, 0.16, -0.82))
-		end
+			pm.PrimaryPart = body
 
-		-- Unique 3D style accessories per Pet!
-		if def.Style == "Duck" then
-			local beak = makePropPart({ Name = "Beak", Size = Vector3.new(0.55, 0.28, 0.55), Color = def.AccentColor, Anchored = false, Parent = pm })
-			attachPart(beak, CFrame.new(0, -0.05, -0.95))
-		elseif def.Style == "Cat" or def.Style == "AstroCat" then
-			for _, sx in ipairs({ -0.55, 0.55 }) do
-				local ear = makePropPart({ Name = "Ear", Size = Vector3.new(0.42, 0.55, 0.32), Color = def.AccentColor, Anchored = false, Parent = pm })
-				attachPart(ear, CFrame.new(sx, 0.85, 0) * CFrame.Angles(0, 0, math.rad(if sx < 0 then 18 else -18)))
+			local function attachPart(p: Part, localCF: CFrame): ()
+				p.Anchored = false
+				p.CFrame = body.CFrame * localCF
+				local w = Instance.new("WeldConstraint")
+				w.Part0 = body
+				w.Part1 = p
+				w.Parent = p
 			end
-			if def.Style == "AstroCat" then
-				local helmet = makePropPart({
-					Name = "SpaceHelmet",
+
+			for _, ex in ipairs({ -0.34, 0.34 }) do
+				local eye = makePropPart({
+					Name = "Eye",
 					Shape = Enum.PartType.Ball,
-					Size = Vector3.new(2.35, 2.35, 2.35),
-					Color = def.AccentColor,
-					Material = Enum.Material.Glass,
+					Size = Vector3.new(0.26, 0.30, 0.16),
+					Color = Color3.fromRGB(22, 20, 38),
 					Anchored = false,
 					Parent = pm,
 				})
-				helmet.Transparency = 0.62
-				attachPart(helmet, CFrame.new(0, 0, 0))
+				attachPart(eye, CFrame.new(ex * evScale, 0.15 * evScale, -0.78 * evScale))
 			end
-		elseif def.Style == "Alien" then
-			for _, sx in ipairs({ -0.45, 0.45 }) do
-				local ant = makePropPart({ Name = "Antenna", Size = Vector3.new(0.14, 0.7, 0.14), Color = def.BodyColor, Anchored = false, Parent = pm })
-				attachPart(ant, CFrame.new(sx, 1.05, 0) * CFrame.Angles(0, 0, math.rad(if sx < 0 then 16 else -16)))
-				local tip = makePropPart({ Name = "Tip", Shape = Enum.PartType.Ball, Size = Vector3.new(0.32, 0.32, 0.32), Color = def.AccentColor, Material = Enum.Material.Neon, Anchored = false, Parent = pm })
-				attachPart(tip, CFrame.new(sx * 1.25, 1.42, 0))
+
+			if def.Style == "Duck" then
+				local beak = makePropPart({ Name = "Beak", Size = Vector3.new(0.52, 0.26, 0.52) * evScale, Color = def.AccentColor, Anchored = false, Parent = pm })
+				attachPart(beak, CFrame.new(0, -0.05 * evScale, -0.92 * evScale))
+			elseif def.Style == "Cat" or def.Style == "AstroCat" then
+				for _, sx in ipairs({ -0.52, 0.52 }) do
+					local ear = makePropPart({ Name = "Ear", Size = Vector3.new(0.40, 0.52, 0.30) * evScale, Color = def.AccentColor, Anchored = false, Parent = pm })
+					attachPart(ear, CFrame.new(sx * evScale, 0.82 * evScale, 0) * CFrame.Angles(0, 0, math.rad(if sx < 0 then 18 else -18)))
+				end
+				if def.Style == "AstroCat" then
+					local helmet = makePropPart({
+						Name = "SpaceHelmet",
+						Shape = Enum.PartType.Ball,
+						Size = Vector3.new(2.25, 2.25, 2.25) * evScale,
+						Color = def.AccentColor,
+						Material = Enum.Material.Glass,
+						Anchored = false,
+						Parent = pm,
+					})
+					helmet.Transparency = 0.62
+					attachPart(helmet, CFrame.new(0, 0, 0))
+				end
+			elseif def.Style == "Alien" then
+				for _, sx in ipairs({ -0.42, 0.42 }) do
+					local ant = makePropPart({ Name = "Antenna", Size = Vector3.new(0.13, 0.65, 0.13) * evScale, Color = def.BodyColor, Anchored = false, Parent = pm })
+					attachPart(ant, CFrame.new(sx * evScale, 1.0 * evScale, 0) * CFrame.Angles(0, 0, math.rad(if sx < 0 then 16 else -16)))
+					local tip = makePropPart({ Name = "Tip", Shape = Enum.PartType.Ball, Size = Vector3.new(0.30, 0.30, 0.30) * evScale, Color = def.AccentColor, Material = Enum.Material.Neon, Anchored = false, Parent = pm })
+					attachPart(tip, CFrame.new(sx * 1.2 * evScale, 1.35 * evScale, 0))
+				end
+			elseif def.Style == "Dragon" then
+				for _, sx in ipairs({ -1, 1 }) do
+					local wing = makePropPart({ Name = "MiniWing", Size = Vector3.new(1.1, 0.68, 0.16) * evScale, Color = def.AccentColor, Material = Enum.Material.Neon, Anchored = false, Parent = pm })
+					attachPart(wing, CFrame.new(sx * 1.18 * evScale, 0.24 * evScale, 0.24 * evScale) * CFrame.Angles(0, 0, math.rad(sx * 24)))
+				end
+			elseif def.Style == "GalaxyKing" then
+				local ring = makePropPart({
+					Name = "PetSaturnRing",
+					Shape = Enum.PartType.Cylinder,
+					Size = Vector3.new(0.13, 3.1, 3.1) * evScale,
+					Color = def.AccentColor,
+					Material = Enum.Material.Neon,
+					Anchored = false,
+					Parent = pm,
+				})
+				ring.Transparency = 0.25
+				attachPart(ring, CFrame.Angles(math.rad(22), 0, math.rad(90)))
+				local crown = makePropPart({ Name = "PetCrown", Size = Vector3.new(0.90, 0.52, 0.90) * evScale, Color = def.AccentColor, Material = Enum.Material.Neon, Anchored = false, Parent = pm })
+				attachPart(crown, CFrame.new(0, 1.1 * evScale, 0) * CFrame.Angles(0, math.rad(45), 0))
 			end
-		elseif def.Style == "Dragon" then
-			for _, sx in ipairs({ -1, 1 }) do
-				local wing = makePropPart({ Name = "MiniWing", Size = Vector3.new(1.15, 0.72, 0.18), Color = def.AccentColor, Material = Enum.Material.Neon, Anchored = false, Parent = pm })
-				attachPart(wing, CFrame.new(sx * 1.25, 0.25, 0.25) * CFrame.Angles(0, 0, math.rad(sx * 24)))
-			end
-		elseif def.Style == "GalaxyKing" then
-			local ring = makePropPart({
-				Name = "PetSaturnRing",
-				Shape = Enum.PartType.Cylinder,
-				Size = Vector3.new(0.14, 3.3, 3.3),
-				Color = def.AccentColor,
-				Material = Enum.Material.Neon,
-				Anchored = false,
-				Parent = pm,
-			})
-			ring.Transparency = 0.25
-			attachPart(ring, CFrame.Angles(math.rad(22), 0, math.rad(90)))
-			local crown = makePropPart({ Name = "PetCrown", Size = Vector3.new(0.95, 0.55, 0.95), Color = def.AccentColor, Material = Enum.Material.Neon, Anchored = false, Parent = pm })
-			attachPart(crown, CFrame.new(0, 1.15, 0) * CFrame.Angles(0, math.rad(45), 0))
 		end
 
+		local spk: Sparkles? = nil
 		if evLvl >= 1 or def.Rarity == "EPIC" or def.Rarity == "LEGENDARY" or def.Rarity == "MYTHIC" then
 			local sp = Instance.new("Sparkles")
 			sp.SparkleColor = if evLvl == 1 then Color3.fromRGB(255, 215, 65) else def.AccentColor
 			sp.Parent = body
-			petSparkle = sp
+			spk = sp
 		end
 
 		local evTag = BounceConfig.GetPetEvolveLabel(evLvl)
 		local displayName = if evTag ~= "" then (evTag .. " " .. def.Name) else (def.Icon .. " " .. def.Name)
 
 		local bb = Instance.new("BillboardGui")
-		bb.Size = UDim2.fromOffset(185, 28)
-		bb.StudsOffset = Vector3.new(0, 1.9, 0)
-		bb.MaxDistance = 46
+		bb.Size = UDim2.fromOffset(170, 26)
+		bb.StudsOffset = Vector3.new(0, 1.8 * evScale, 0)
+		bb.MaxDistance = 38
 		bb.LightInfluence = 0
 		bb.Parent = body
 		local lbl = Instance.new("TextLabel")
@@ -810,48 +950,160 @@ function CompanionProps.Create(): CompanionPropsHandle
 		lbl.TextColor3 = if evLvl == 1 then Color3.fromRGB(255, 224, 72) else Color3.fromRGB(255, 255, 255)
 		lbl.TextStrokeColor3 = Color3.fromRGB(20, 18, 42)
 		lbl.TextStrokeTransparency = 0.1
-		lbl.TextSize = 13
+		lbl.TextSize = 12
 		lbl.Parent = bb
-		petNameLabel = lbl
+
+		return {
+			Model = pm,
+			Root = body,
+			NameLabel = lbl,
+			Sparkle = spk,
+			Evolve = evLvl,
+			CurrentPos = nil,
+			Phase = slotIdx * 1.35,
+		}
+	end
+
+	function handle:SetActivePets(pets: { ActivePetEntry })
+		local sigParts: { string } = {}
+		for _, entry in ipairs(pets) do
+			table.insert(sigParts, entry.Uid .. ":" .. entry.PetId .. ":" .. tostring(entry.Evolve))
+		end
+		local nextSig = table.concat(sigParts, "|")
+		if nextSig == activePetsSignature then
+			return
+		end
+		activePetsSignature = nextSig
+		destroyAllPets()
+		if #pets == 0 then
+			return
+		end
+
+		local folder = Instance.new("Folder")
+		folder.Name = "EquippedPetCompanions"
+		folder.Parent = Workspace
+
+		for idx, entry in ipairs(pets) do
+			if idx > #PET_FORMATION_OFFSETS then
+				break
+			end
+			local built = buildOnePetModel(folder, entry, idx)
+			if built then
+				table.insert(spawnedPets, built)
+			end
+		end
+	end
+
+	local activeTrailObj: Trail? = nil
+	local activeTrailIsRainbow = false
+
+	function handle:SetPlayerTrail(character: Model?, trailId: string)
+		activeTrailObj = nil
+		activeTrailIsRainbow = false
+		if not character then
+			return
+		end
+		local hrp = character:FindFirstChild("HumanoidRootPart")
+		if not hrp or not hrp:IsA("BasePart") then
+			return
+		end
+		for _, oldName in ipairs({ "PlayerFootTrail", "TrailAttA", "TrailAttB" }) do
+			local old = hrp:FindFirstChild(oldName)
+			if old then
+				old:Destroy()
+			end
+		end
+		local tier = BounceConfig.GetTrailTier(trailId)
+		if tier.Id == "Trail_None" then
+			return
+		end
+		local attA = Instance.new("Attachment")
+		attA.Name = "TrailAttA"
+		attA.Position = Vector3.new(-1.1, -1.6, 0)
+		attA.Parent = hrp
+		local attB = Instance.new("Attachment")
+		attB.Name = "TrailAttB"
+		attB.Position = Vector3.new(1.1, -1.6, 0)
+		attB.Parent = hrp
+
+		local tr = Instance.new("Trail")
+		tr.Name = "PlayerFootTrail"
+		tr.Attachment0 = attA
+		tr.Attachment1 = attB
+		tr.Lifetime = 0.65
+		tr.MinLength = 0.1
+		tr.LightEmission = 0.85
+		tr.FaceCamera = true
+		tr.Color = ColorSequence.new(tier.ColorA, tier.ColorB)
+		tr.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.08),
+			NumberSequenceKeypoint.new(0.7, 0.35),
+			NumberSequenceKeypoint.new(1, 1.0),
+		})
+		tr.WidthScale = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1.15),
+			NumberSequenceKeypoint.new(1, 0.15),
+		})
+		tr.Parent = hrp
+		activeTrailObj = tr
+		activeTrailIsRainbow = tier.IsRainbow == true
 	end
 
 	function handle:UpdateActivePet(dt: number, hrp: BasePart)
-		if not petModel or not petRoot then
+		if activeTrailIsRainbow and activeTrailObj and activeTrailObj.Parent then
+			local h1 = (os.clock() * 0.45) % 1
+			local h2 = (h1 + 0.32) % 1
+			activeTrailObj.Color = ColorSequence.new(Color3.fromHSV(h1, 0.9, 1), Color3.fromHSV(h2, 0.9, 1))
+		end
+		if #spawnedPets == 0 then
 			return
 		end
 		petBobTime += dt * 3.4
-		if currentPetEvolve >= 2 then
-			local hue = (petBobTime * 0.18) % 1
-			local rb = Color3.fromHSV(hue, 0.85, 1)
-			petRoot.Color = rb
-			if petSparkle then
-				petSparkle.SparkleColor = Color3.fromHSV((hue + 0.35) % 1, 0.9, 1)
-			end
-			if petNameLabel then
-				petNameLabel.TextColor3 = Color3.fromHSV((hue + 0.12) % 1, 0.65, 1)
-			end
-		end
-		local bobY = math.sin(petBobTime) * 0.42
-		local targetPos = (hrp.CFrame * CFrame.new(-3.1, 1.35 + bobY, 1.1)).Position
-		if not petCurrentPos or (petCurrentPos - targetPos).Magnitude > 35 then
-			petCurrentPos = targetPos
-		else
-			petCurrentPos = petCurrentPos:Lerp(targetPos, math.min(dt * 8.5, 1))
-		end
 		local lookDir = hrp.CFrame.LookVector
 		local flatLook = Vector3.new(lookDir.X, 0, lookDir.Z)
 		if flatLook.Magnitude < 0.01 then
 			flatLook = Vector3.new(0, 0, -1)
 		end
-		petRoot.CFrame = CFrame.lookAt(petCurrentPos, petCurrentPos + flatLook)
-			* CFrame.Angles(math.sin(petBobTime * 0.8) * 0.08, 0, math.cos(petBobTime) * 0.06)
+
+		for idx, sp in ipairs(spawnedPets) do
+			local off = PET_FORMATION_OFFSETS[idx] or PET_FORMATION_OFFSETS[1]
+			local ph = petBobTime + sp.Phase
+			local bobY = math.sin(ph) * 0.42
+			local targetPos = (hrp.CFrame * CFrame.new(off.X, off.Y + bobY, off.Z)).Position
+
+			if not sp.CurrentPos or (sp.CurrentPos - targetPos).Magnitude > 35 then
+				sp.CurrentPos = targetPos
+			else
+				sp.CurrentPos = sp.CurrentPos:Lerp(targetPos, math.min(dt * 8.5, 1))
+			end
+
+			if sp.Evolve >= 2 then
+				local hue = ((petBobTime + idx * 0.4) * 0.18) % 1
+				local rCol = Color3.fromHSV(hue, 0.85, 1)
+				local sm = sp.Root:FindFirstChildOfClass("SpecialMesh")
+				if sm then
+					sm.VertexColor = Vector3.new(0.55 + rCol.R * 0.95, 0.55 + rCol.G * 0.95, 0.55 + rCol.B * 0.95)
+				else
+					sp.Root.Color = rCol
+				end
+				if sp.Sparkle then
+					sp.Sparkle.SparkleColor = Color3.fromHSV((hue + 0.35) % 1, 0.9, 1)
+				end
+				if sp.NameLabel then
+					sp.NameLabel.TextColor3 = Color3.fromHSV((hue + 0.12) % 1, 0.65, 1)
+				end
+			end
+
+			sp.Root.CFrame = CFrame.lookAt(sp.CurrentPos, sp.CurrentPos + flatLook)
+				* CFrame.Angles(math.sin(ph * 0.8) * 0.08, 0, math.cos(ph) * 0.06)
+		end
 	end
 
 	function handle:Destroy()
 		destroyBackpack()
 		destroyWings()
 		destroyShoes()
-		destroyPet()
+		destroyAllPets()
 		clockModel:Destroy()
 	end
 

@@ -261,7 +261,7 @@ function VisualJuice.Create(): VisualJuiceHandle
 		end
 		currentPresetIndex = idx
 		local p = PRESETS[idx]
-		local dur = if instant then 0.01 else 1.25
+		local dur = if instant then 0.01 else 0.75
 		local info = TweenInfo.new(dur, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 
 		TweenService:Create(Lighting, info, {

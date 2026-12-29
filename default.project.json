@@ -34,6 +34,11 @@
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",
+      "$properties": {
+        "CameraMaxZoomDistance": 24,
+        "CameraMinZoomDistance": 4,
+        "DevCameraOcclusionMode": "Zoom"
+      },
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
         "SkyWorld": {
@@ -51,6 +56,9 @@
         "BounceUI": {
           "$path": "src/client/BounceUI.luau"
         },
+        "RetentionUI": {
+          "$path": "src/client/RetentionUI.luau"
+        },
         "BounceController": {
           "$path": "src/client/BounceController.client.luau"
         }
@@ -59,7 +67,9 @@
     "Workspace": {
       "$className": "Workspace",
       "$properties": {
-        "FilteringEnabled": true
+        "FilteringEnabled": true,
+        "StreamingEnabled": false,
+        "FallenPartsDestroyHeight": -500
       }
     },
     "Lighting": {

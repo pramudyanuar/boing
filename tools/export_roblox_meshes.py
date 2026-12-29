@@ -65,7 +65,7 @@ def write_png_gradient_atlas(path: Path, colors: list[tuple[int, int, int]]) -> 
       - Middle (y=32, v=0.5): vibrant saturated base color
       - Bottom (y=63, v=0.0): deep indigo-tinted shadow (#1B1438 per Art Direction Bible, never muddy #000!)
     """
-    w, h = 512, 64
+    w, h = 2048, 64
     shadow_tint = (27, 20, 56)    # Deep Indigo #1B1438
     hi_tint = (255, 248, 232)     # Warm Cream highlight
     raw = bytearray()
@@ -151,7 +151,7 @@ for fbx_path in sorted(glob.glob(str(FBX_DIR / "*.fbx"))):
         for tri in mesh.loop_triangles:
             mat_idx = tri.material_index
             color_idx = mat_color_indices[mat_idx] if mat_idx < len(mat_color_indices) else mat_color_indices[0]
-            u = (color_idx * 4 + 2) / 512.0
+            u = (color_idx * 4 + 2) / 2048.0
             v = 0.5
 
             base_vi = len(verts)
