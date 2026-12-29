@@ -138,6 +138,9 @@ BounceConfig.UI_ASSETS = {
 	} :: { [string]: string },
 
 	HudCoin = "rbxasset://textures/boing/hud_coin.png",
+	HudSkill = "rbxasset://textures/boing/hud_skill.png",
+	HudPower = "rbxasset://textures/boing/hud_power.png",
+	HudLuck = "rbxasset://textures/boing/hud_luck.png",
 	HudXPStar = "rbxassetid://71958064448356",
 	HudTrophy = "rbxasset://textures/boing/hud_trophy.png",
 

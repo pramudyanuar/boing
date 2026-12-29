@@ -72,7 +72,7 @@ export type BounceUIHandle = {
 	UpdateCombo: (self: BounceUIHandle, combo: number) -> (),
 	UpdateXP: (self: BounceUIHandle, level: number, currentXP: number, requiredXP: number) -> (),
 	UpdateResources: (self: BounceUIHandle, coins: number, score: number, shields: number, lives: number?, maxLives: number?) -> (),
-	UpdateSkillSummary: (self: BounceUIHandle, jumpSkill: number, skillMult: number, bedName: string, shoeName: string, wingName: string, totalPower: number) -> (),
+	UpdateSkillSummary: (self: BounceUIHandle, jumpSkill: number, skillMult: number, bedName: string, shoeName: string, wingName: string, totalPower: number, bedId: string?, shoeId: string?, wingId: string?) -> (),
 	UpdateLuckSummary: (self: BounceUIHandle, luckMult: number, potionRemainingSec: number) -> (),
 	SetGravityWarning: (self: BounceUIHandle, visible: boolean, capMeters: number?) -> (),
 	UpdateGravity: (self: BounceUIHandle, visible: boolean, gravG: number, label: string, accent: Color3, mode: string, showSlamBtn: boolean, slamBonusPct: number) -> (),
@@ -769,11 +769,11 @@ function BounceUI.Create(): BounceUIHandle
 	shieldLabel.ZIndex = 5
 	shieldLabel.Parent = shieldPill
 
-	-- Individual Floating Toy-Cartoon Stat & Loadout Pills (1 pill per item, clean stack!)
+	-- Individual Floating Toy-Cartoon Stat & Loadout Pills (Cohesive overhanging circular Medal style matching Coin Pill!)
 	local skillStack = Instance.new("Frame")
 	skillStack.Name = "SkillPillsStack"
-	skillStack.Position = UDim2.fromOffset(0, 144)
-	skillStack.Size = UDim2.fromOffset(238, 200)
+	skillStack.Position = UDim2.fromOffset(10, 144)
+	skillStack.Size = UDim2.fromOffset(224, 260)
 	skillStack.BackgroundTransparency = 1
 	skillStack.ZIndex = 4
 	skillStack.Parent = resourcePanel
@@ -781,7 +781,7 @@ function BounceUI.Create(): BounceUIHandle
 	local skillStackLayout = Instance.new("UIListLayout")
 	skillStackLayout.FillDirection = Enum.FillDirection.Vertical
 	skillStackLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
-	skillStackLayout.Padding = UDim.new(0, 6)
+	skillStackLayout.Padding = UDim.new(0, 8)
 	skillStackLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	skillStackLayout.Parent = skillStack
 
@@ -792,41 +792,55 @@ function BounceUI.Create(): BounceUIHandle
 		bgBot: Color3,
 		textCol: Color3,
 		strokeText: boolean,
-		accentDotCol: Color3?,
+		medalCol: Color3,
+		iconAsset: string,
+		isGearIcon: boolean,
 		initText: string
-	): TextLabel
+	): { Label: TextLabel, Icon: ImageLabel }
 		local pill = Instance.new("Frame")
 		pill.Name = name
 		pill.LayoutOrder = order
-		pill.Size = UDim2.fromOffset(232, 32)
+		pill.Size = UDim2.fromOffset(216, 34)
 		pill.BackgroundColor3 = bgTop
 		pill.ZIndex = 4
 		pill.Parent = skillStack
-		addCorner(pill, 12)
-		addStroke(pill, Color3.fromRGB(30, 27, 58), 2.6, 0)
-		addToyShadow(pill, 12, 3)
+		addCorner(pill, 17)
+		addStroke(pill, Color3.fromRGB(30, 27, 58), 2.8, 0)
+		addToyShadow(pill, 17, 3)
 		if bgTop ~= bgBot then
 			addGradient(pill, bgTop, bgBot, 90)
 		end
 
-		local leftPad = 12
-		if accentDotCol then
-			local dot = Instance.new("Frame")
-			dot.AnchorPoint = Vector2.new(0, 0.5)
-			dot.Position = UDim2.new(0, 8, 0.5, 0)
-			dot.Size = UDim2.fromOffset(8, 16)
-			dot.BackgroundColor3 = accentDotCol
-			dot.BorderSizePixel = 0
-			dot.ZIndex = 5
-			dot.Parent = pill
-			addCorner(dot, 4)
-			leftPad = 22
+		-- Overhanging circular Medal Badge on the left (aligns directly with Coin Medal above!)
+		local medal = Instance.new("Frame")
+		medal.Name = "Medal"
+		medal.AnchorPoint = Vector2.new(0.5, 0.5)
+		medal.Position = UDim2.new(0, 10, 0.5, 0)
+		medal.Size = UDim2.fromOffset(38, 38)
+		medal.BackgroundColor3 = medalCol
+		medal.ZIndex = 6
+		medal.Parent = pill
+		addCorner(medal, 19)
+		addStroke(medal, Color3.fromRGB(30, 27, 58), 2.8, 0)
+
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "Icon"
+		icon.BackgroundTransparency = 1
+		icon.AnchorPoint = Vector2.new(0.5, 0.5)
+		icon.Position = UDim2.fromScale(0.5, 0.5)
+		icon.Size = if isGearIcon then UDim2.fromOffset(30, 30) else UDim2.fromOffset(36, 36)
+		icon.Image = iconAsset
+		icon.ScaleType = Enum.ScaleType.Fit
+		icon.ZIndex = 7
+		icon.Parent = medal
+		if isGearIcon then
+			addCorner(icon, 15)
 		end
 
 		local lbl = Instance.new("TextLabel")
 		lbl.BackgroundTransparency = 1
-		lbl.Position = UDim2.fromOffset(leftPad, 0)
-		lbl.Size = UDim2.new(1, -(leftPad + 10), 1, -1)
+		lbl.Position = UDim2.fromOffset(36, 0)
+		lbl.Size = UDim2.new(1, -46, 1, -1)
 		lbl.Font = Enum.Font.GothamBlack
 		lbl.Text = initText
 		lbl.TextColor3 = textCol
@@ -839,7 +853,7 @@ function BounceUI.Create(): BounceUIHandle
 		end
 		lbl.ZIndex = 6
 		lbl.Parent = pill
-		return lbl
+		return { Label = lbl, Icon = icon }
 	end
 
 	local skillHeader = makeStatPill(
@@ -849,9 +863,11 @@ function BounceUI.Create(): BounceUIHandle
 		Color3.fromRGB(52, 134, 238),
 		Color3.fromRGB(255, 255, 255),
 		true,
-		nil,
-		"⚡ SKILL: 0 (x1.00)"
-	)
+		Color3.fromRGB(64, 174, 255),
+		BounceConfig.UI_ASSETS.HudSkill,
+		false,
+		"SKILL: 0 (x1.00)"
+	).Label
 	local totalPowerLabel = makeStatPill(
 		"PowerPill",
 		2,
@@ -859,9 +875,11 @@ function BounceUI.Create(): BounceUIHandle
 		Color3.fromRGB(255, 168, 36),
 		Color3.fromRGB(30, 27, 58),
 		false,
-		nil,
-		"🔥 POWER: x1.00"
-	)
+		Color3.fromRGB(255, 146, 36),
+		BounceConfig.UI_ASSETS.HudPower,
+		false,
+		"POWER: x1.00"
+	).Label
 	local luckPillLabel = makeStatPill(
 		"LuckPill",
 		3,
@@ -869,38 +887,46 @@ function BounceUI.Create(): BounceUIHandle
 		Color3.fromRGB(28, 178, 86),
 		Color3.fromRGB(255, 255, 255),
 		true,
-		nil,
-		"🍀 LUCK: x1.00"
-	)
-	local bedPillLabel = makeStatPill(
+		Color3.fromRGB(46, 208, 108),
+		BounceConfig.UI_ASSETS.HudLuck,
+		false,
+		"LUCK: x1.00"
+	).Label
+	local bedPill = makeStatPill(
 		"BedPill",
 		4,
-		Color3.fromRGB(255, 245, 228),
-		Color3.fromRGB(255, 245, 228),
+		Color3.fromRGB(255, 250, 238),
+		Color3.fromRGB(255, 238, 206),
 		Color3.fromRGB(40, 34, 72),
 		false,
-		Color3.fromRGB(255, 96, 96),
-		"🛏️ Kasur Kostan Tipis"
+		Color3.fromRGB(255, 104, 104),
+		BounceConfig.UI_ASSETS.ShopBedIcons.KasurKapuk or "",
+		true,
+		"Kasur Kostan Tipis"
 	)
-	local shoePillLabel = makeStatPill(
+	local shoePill = makeStatPill(
 		"ShoePill",
 		5,
-		Color3.fromRGB(255, 245, 228),
-		Color3.fromRGB(255, 245, 228),
+		Color3.fromRGB(255, 250, 238),
+		Color3.fromRGB(255, 238, 206),
 		Color3.fromRGB(40, 34, 72),
 		false,
-		Color3.fromRGB(24, 184, 88),
-		"👟 Swallow Legend"
+		Color3.fromRGB(36, 196, 102),
+		BounceConfig.UI_ASSETS.ShopShoeIcons.SandalJepit or "",
+		true,
+		"Swallow Legend"
 	)
-	local wingPillLabel = makeStatPill(
+	local wingPill = makeStatPill(
 		"WingPill",
 		6,
-		Color3.fromRGB(255, 245, 228),
-		Color3.fromRGB(255, 245, 228),
+		Color3.fromRGB(255, 250, 238),
+		Color3.fromRGB(255, 238, 206),
 		Color3.fromRGB(40, 34, 72),
 		false,
 		Color3.fromRGB(165, 102, 255),
-		"✨ Polosan (No Aura)"
+		BounceConfig.UI_ASSETS.ShopWingIcons.TanpaSayap or "",
+		true,
+		"Polosan (No Aura)"
 	)
 
 	-- Gravity Wall Warning (shown when player pushes past current bed's SoftCap)
@@ -3399,22 +3425,31 @@ function BounceUI.Create(): BounceUIHandle
 		end)
 	end
 
-	function handle:UpdateSkillSummary(jumpSkill: number, skillMult: number, bedName: string, shoeName: string, wingName: string, totalPower: number)
-		skillHeader.Text = string.format("⚡ SKILL: %s (x%.2f)", formatNumber(jumpSkill), skillMult)
-		totalPowerLabel.Text = string.format("🔥 POWER: x%.2f", totalPower)
-		bedPillLabel.Text = "🛏️ " .. bedName
-		shoePillLabel.Text = "👟 " .. shoeName
-		wingPillLabel.Text = "✨ " .. wingName
-		skillStack.Position = if shieldPill.Visible then UDim2.fromOffset(0, 190) else UDim2.fromOffset(0, 144)
+	function handle:UpdateSkillSummary(jumpSkill: number, skillMult: number, bedName: string, shoeName: string, wingName: string, totalPower: number, bedId: string?, shoeId: string?, wingId: string?)
+		skillHeader.Text = string.format("SKILL: %s (x%.2f)", formatNumber(jumpSkill), skillMult)
+		totalPowerLabel.Text = string.format("POWER: x%.2f", totalPower)
+		bedPill.Label.Text = bedName
+		shoePill.Label.Text = shoeName
+		wingPill.Label.Text = wingName
+		if bedId and BounceConfig.UI_ASSETS.ShopBedIcons[bedId] then
+			bedPill.Icon.Image = BounceConfig.UI_ASSETS.ShopBedIcons[bedId]
+		end
+		if shoeId and BounceConfig.UI_ASSETS.ShopShoeIcons[shoeId] then
+			shoePill.Icon.Image = BounceConfig.UI_ASSETS.ShopShoeIcons[shoeId]
+		end
+		if wingId and BounceConfig.UI_ASSETS.ShopWingIcons[wingId] then
+			wingPill.Icon.Image = BounceConfig.UI_ASSETS.ShopWingIcons[wingId]
+		end
+		skillStack.Position = if shieldPill.Visible then UDim2.fromOffset(10, 190) else UDim2.fromOffset(10, 144)
 	end
 
 	function handle:UpdateLuckSummary(luckMult: number, potionRemainingSec: number)
 		local lm = if type(luckMult) == "number" then math.max(1.0, luckMult) else 1.0
 		local rem = if type(potionRemainingSec) == "number" then math.max(0, math.floor(potionRemainingSec)) else 0
 		if rem > 0 then
-			luckPillLabel.Text = string.format("🍀 LUCK: x%.2f (%d:%02d)", lm, math.floor(rem / 60), rem % 60)
+			luckPillLabel.Text = string.format("LUCK: x%.2f (%d:%02d)", lm, math.floor(rem / 60), rem % 60)
 		else
-			luckPillLabel.Text = string.format("🍀 LUCK: x%.2f", lm)
+			luckPillLabel.Text = string.format("LUCK: x%.2f", lm)
 		end
 	end
 

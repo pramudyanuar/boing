@@ -704,7 +704,10 @@ local function refreshHUDState(): ()
 		getEquippedBed().Name,
 		getEquippedShoe().Name,
 		getEquippedWing().Name,
-		getEffectiveBedPower()
+		getEffectiveBedPower(),
+		equippedBedId,
+		equippedShoeId,
+		equippedWingId
 	)
 	ui:UpdateXP(runLevel, runXP, BounceConfig.GetXPRequiredForLevel(runLevel))
 	ui:UpdateActiveBadges(cardStacks)
