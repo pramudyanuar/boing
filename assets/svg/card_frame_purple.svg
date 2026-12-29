@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9A6BFF"/>
+      <stop offset="100%" stop-color="#5C2ED9"/>
+    </linearGradient>
+    <radialGradient id="artBg" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#3D1D8A"/>
+      <stop offset="100%" stop-color="#1C0C47"/>
+    </radialGradient>
+    <linearGradient id="creamBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#FFF0D6"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Card Body -->
+  <rect x="132" y="64" width="760" height="896" rx="72" fill="url(#cardBg)" stroke="#1E2233" stroke-width="22"/>
+  <!-- Inner Bevel Highlight -->
+  <rect x="154" y="86" width="716" height="852" rx="56" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="10"/>
+  <!-- Top Glossy Sheen -->
+  <path d="M180,94 L844,94 Q866,94 866,120 L866,165 Q512,210 158,165 L158,120 Q158,94 180,94 Z" fill="url(#gloss)"/>
+
+  <!-- Top Art Window (Empty for Icon Overlay) -->
+  <rect x="196" y="138" width="632" height="395" rx="40" fill="url(#artBg)" stroke="#3B188A" stroke-width="14"/>
+  <rect x="196" y="138" width="632" height="395" rx="40" fill="none" stroke="#1E2233" stroke-width="10"/>
+
+  <!-- Bottom Warm Cream (#FFF5E4) Empty Text Box -->
+  <rect x="196" y="566" width="632" height="328" rx="38" fill="url(#creamBg)" stroke="#3B188A" stroke-width="12"/>
+  <rect x="196" y="566" width="632" height="328" rx="38" fill="none" stroke="#1E2233" stroke-width="10"/>
+  <rect x="214" y="584" width="596" height="292" rx="28" fill="none" stroke="#E8D2B5" stroke-width="6"/>
+
+  
+        <!-- Corner Golden Cosmic Sparkles + Stars inside art box -->
+        <g fill="#FFB830" stroke="#1E2233" stroke-width="8" stroke-linejoin="round">
+          <path d="M175,78 L187,108 L217,120 L187,132 L175,162 L163,132 L133,120 L163,108 Z"/>
+          <path d="M849,78 L861,108 L891,120 L861,132 L849,162 L837,132 L807,120 L837,108 Z"/>
+          <path d="M175,862 L187,892 L217,904 L187,916 L175,946 L163,916 L133,904 L163,892 Z"/>
+          <path d="M849,862 L861,892 L891,904 L861,916 L849,946 L837,916 L807,904 L837,892 Z"/>
+        </g>
+        <g fill="#FFE899" opacity="0.85">
+          <circle cx="290" cy="215" r="7"/>
+          <circle cx="725" cy="240" r="9"/>
+          <circle cx="330" cy="460" r="6"/>
+          <circle cx="690" cy="445" r="7"/>
+          <circle cx="512" cy="180" r="5"/>
+        </g>
+        
+</svg>

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF299"/>
+      <stop offset="50%" stop-color="#FFB830"/>
+      <stop offset="100%" stop-color="#FF7F24"/>
+    </linearGradient>
+  </defs>
+  <polygon points="575,92 250,545 485,545 410,932 778,448 538,448"
+           fill="url(#bolt)" stroke="#1E2233" stroke-width="28" stroke-linejoin="round"/>
+</svg>

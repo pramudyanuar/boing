@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#FFF5E4"/>
+  <g fill="#4DA6FF" opacity="0.28">
+    <rect x="64" y="0" width="76" height="1024"/>
+    <rect x="260" y="0" width="76" height="1024"/>
+    <rect x="474" y="0" width="76" height="1024"/>
+    <rect x="688" y="0" width="76" height="1024"/>
+    <rect x="884" y="0" width="76" height="1024"/>
+  </g>
+  <rect x="28" y="28" width="968" height="968" rx="70" fill="none" stroke="#4DA6FF" stroke-width="24"/>
+  <rect x="62" y="62" width="900" height="900" rx="50" fill="none" stroke="#D8C2A6" stroke-width="10" stroke-dasharray="28 18"/>
+  <!-- Cute quilted tufts -->
+  <g fill="#4DA6FF" stroke="#1E2233" stroke-width="10">
+    <circle cx="256" cy="256" r="24"/><circle cx="768" cy="256" r="24"/>
+    <circle cx="512" cy="512" r="34"/>
+    <circle cx="256" cy="768" r="24"/><circle cx="768" cy="768" r="24"/>
+  </g>
+</svg>

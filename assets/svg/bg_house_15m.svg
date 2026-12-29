@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <g stroke="#1E1B3A" stroke-width="18" stroke-linejoin="round">
+    <!-- Left & Right Cartoon Trees -->
+    <rect x="112" y="720" width="54" height="270" rx="18" fill="#B8763C"/>
+    <circle cx="140" cy="640" r="118" fill="#52C45A"/>
+    <circle cx="88" cy="700" r="82" fill="#62D468"/>
+    <rect x="858" y="700" width="54" height="290" rx="18" fill="#B8763C"/>
+    <circle cx="885" cy="615" r="125" fill="#52C45A"/>
+    <circle cx="935" cy="685" r="80" fill="#62D468"/>
+
+    <!-- Chimney with cute smoke puffs -->
+    <rect x="660" y="210" width="84" height="190" rx="14" fill="#D95B5B"/>
+    <circle cx="715" cy="145" r="36" fill="#FFFFFF" opacity="0.88" stroke="none"/>
+    <circle cx="765" cy="95" r="46" fill="#FFFFFF" opacity="0.75" stroke="none"/>
+
+    <!-- 2-Story Warm Cream House Body -->
+    <rect x="236" y="420" width="552" height="570" rx="28" fill="#FFF5E4"/>
+    <!-- Floor Divider Trim -->
+    <rect x="220" y="675" width="584" height="32" rx="12" fill="#D99B52"/>
+
+    <!-- Chunky Coral-Red Cartoon Roof -->
+    <polygon points="172,445 512,175 852,445" fill="#FF5757"/>
+    <polygon points="218,445 512,215 806,445" fill="#FF7366" stroke="none"/>
+    <polygon points="172,445 512,175 852,445" fill="none" stroke="#1E1B3A" stroke-width="18"/>
+
+    <!-- Glowing Warm Windows (2nd floor) -->
+    <rect x="304" y="485" width="128" height="132" rx="22" fill="#FFB830"/>
+    <line x1="368" y1="485" x2="368" y2="617" stroke="#1E1B3A" stroke-width="12"/>
+    <line x1="304" y1="551" x2="432" y2="551" stroke="#1E1B3A" stroke-width="12"/>
+
+    <rect x="592" y="485" width="128" height="132" rx="22" fill="#FFB830"/>
+    <line x1="656" y1="485" x2="656" y2="617" stroke="#1E1B3A" stroke-width="12"/>
+    <line x1="592" y1="551" x2="720" y2="551" stroke="#1E1B3A" stroke-width="12"/>
+
+    <!-- Attic Round Window -->
+    <circle cx="512" cy="345" r="48" fill="#4DA6FF"/>
+
+    <!-- Front Door & 1st Floor Windows -->
+    <rect x="448" y="768" width="128" height="222" rx="24" fill="#D99B52"/>
+    <circle cx="546" cy="884" r="14" fill="#FFB830"/>
+    <rect x="284" y="760" width="114" height="118" rx="18" fill="#78C7FF"/>
+    <rect x="626" y="760" width="114" height="118" rx="18" fill="#78C7FF"/>
+  </g>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="14" stroke-linejoin="round">
+    <!-- Gold Base Platform -->
+    <rect x="58" y="356" width="396" height="58" rx="22" fill="#FFB830"/>
+    <!-- Row of 4 Shiny Gold Coiled Springs -->
+    <g fill="none" stroke-linecap="round">
+      <path d="M108,298 L142,315 L108,332 L142,349" stroke="#1E1B3A" stroke-width="26"/>
+      <path d="M108,298 L142,315 L108,332 L142,349" stroke="#FFD75E" stroke-width="12"/>
+      <path d="M198,298 L232,315 L198,332 L232,349" stroke="#1E1B3A" stroke-width="26"/>
+      <path d="M198,298 L232,315 L198,332 L232,349" stroke="#FFD75E" stroke-width="12"/>
+      <path d="M288,298 L322,315 L288,332 L322,349" stroke="#1E1B3A" stroke-width="26"/>
+      <path d="M288,298 L322,315 L288,332 L322,349" stroke="#FFD75E" stroke-width="12"/>
+      <path d="M378,298 L412,315 L378,332 L412,349" stroke="#1E1B3A" stroke-width="26"/>
+      <path d="M378,298 L412,315 L378,332 L412,349" stroke="#FFD75E" stroke-width="12"/>
+    </g>
+    <!-- Luxury Quilted Cream Top -->
+    <rect x="48" y="182" width="416" height="122" rx="46" fill="#FFF5E4"/>
+    <rect x="48" y="256" width="416" height="48" rx="22" fill="#FFB830"/>
+    <!-- Gold Crown Star -->
+    <polygon points="256,110 278,156 328,164 292,198 300,248 256,224 212,248 220,198 184,164 234,156" fill="#FFB830"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="14" stroke-linejoin="round">
+    <!-- Glowing Crystal Base -->
+    <rect x="86" y="362" width="340" height="52" rx="24" fill="#4DA6FF"/>
+    <!-- Neon Lightning Coils -->
+    <polygon points="150,290 120,336 154,336 136,374 186,320 154,320" fill="#7CF4FF"/>
+    <polygon points="362,290 332,336 366,336 348,374 398,320 366,320" fill="#7CF4FF"/>
+    <!-- Fluffy Cloud Mattress -->
+    <circle cx="132" cy="246" r="68" fill="#FFFFFF"/>
+    <circle cx="380" cy="246" r="68" fill="#FFFFFF"/>
+    <circle cx="204" cy="212" r="78" fill="#FFFFFF"/>
+    <circle cx="308" cy="212" r="78" fill="#FFFFFF"/>
+    <rect x="122" y="226" width="268" height="88" rx="40" fill="#E6F4FF" stroke="none"/>
+    <!-- Big Gold Lightning Emblem -->
+    <polygon points="274,158 214,254 256,254 236,332 308,232 266,232" fill="#FFB830"/>
+  </g>
+</svg>

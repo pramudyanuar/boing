@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="flameOut" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFB830"/>
+      <stop offset="55%" stop-color="#FF5757"/>
+      <stop offset="100%" stop-color="#CC1E24"/>
+    </linearGradient>
+    <linearGradient id="flameIn" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF7B2"/>
+      <stop offset="100%" stop-color="#FFB830"/>
+    </linearGradient>
+  </defs>
+  <path d="M512,96 C610,240 760,330 780,540 C800,745 675,904 512,904 C330,904 224,750 244,555 C258,420 330,340 360,265 C375,335 415,355 435,345 C420,230 465,155 512,96 Z"
+        fill="url(#flameOut)" stroke="#1E2233" stroke-width="26" stroke-linejoin="round"/>
+  <path d="M518,370 C595,470 655,540 655,655 C655,775 590,842 512,842 C425,842 368,770 374,660 C380,565 445,510 518,370 Z"
+        fill="url(#flameIn)" stroke="#1E2233" stroke-width="18" stroke-linejoin="round"/>
+</svg>

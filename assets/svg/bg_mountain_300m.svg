@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <g stroke="#1E1B3A" stroke-width="18" stroke-linejoin="round">
+    <!-- Left & Right Peaks -->
+    <polygon points="40,980 280,430 520,980" fill="#6387B8"/>
+    <polygon points="504,980 760,460 984,980" fill="#6387B8"/>
+    <!-- Main Towering Peak -->
+    <polygon points="150,980 512,175 874,980" fill="#4F73A8"/>
+    <!-- Snow Cap -->
+    <polygon points="376,478 512,175 648,478 575,432 512,495 448,432" fill="#FFFDF7"/>
+    <!-- Cute Hot-Air Balloon Left -->
+    <circle cx="205" cy="245" r="88" fill="#FF5757"/>
+    <path d="M175,162 Q205,245 175,328" fill="none" stroke="#FFB830" stroke-width="26"/>
+    <path d="M235,162 Q205,245 235,328" fill="none" stroke="#FFB830" stroke-width="26"/>
+    <rect x="178" y="352" width="54" height="44" rx="10" fill="#D99B52"/>
+    <!-- Cute Hot-Air Balloon Right -->
+    <circle cx="828" cy="295" r="76" fill="#FFB830"/>
+    <rect x="804" y="388" width="48" height="38" rx="10" fill="#D99B52"/>
+    <!-- Fluffy Clouds -->
+    <g fill="#FFFDF7">
+      <circle cx="190" cy="790" r="72"/><circle cx="275" cy="765" r="86"/><circle cx="355" cy="795" r="68"/>
+      <circle cx="685" cy="775" r="74"/><circle cx="775" cy="755" r="88"/><circle cx="855" cy="785" r="66"/>
+    </g>
+  </g>
+</svg>

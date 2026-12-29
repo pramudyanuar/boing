@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <circle cx="256" cy="256" r="224" fill="#FFD75E" stroke="#1E1B3A" stroke-width="20"/>
+  <circle cx="256" cy="256" r="186" fill="#1E0B4A" stroke="#1E1B3A" stroke-width="14"/>
+  
+  <!-- Galaxy Portal + Golden Star -->
+  <circle cx="256" cy="256" r="134" fill="none" stroke="#7C4DFF" stroke-width="24" stroke-dasharray="55 24"/>
+  <circle cx="256" cy="256" r="92" fill="none" stroke="#53F6C8" stroke-width="16" stroke-dasharray="40 20"/>
+  <polygon points="256,136 286,208 364,218 306,270 322,348 256,308 190,348 206,270 148,218 226,208" fill="#FFD75E" stroke="#1E1B3A" stroke-width="14" stroke-linejoin="round"/>
+
+</svg>

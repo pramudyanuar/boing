@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="16" stroke-linejoin="round">
+    <!-- Chunky Sneaker Body -->
+    <path d="M92,164 L224,164 L268,248 L412,268 C446,274 458,314 446,356 L78,356 C62,318 68,224 92,164 Z" fill="#7C4DFF"/>
+    <!-- Glossy Side Stripe -->
+    <path d="M168,262 L322,292 L308,332 L152,302 Z" fill="#53F6C8"/>
+    <!-- Thick Bouncy Sole -->
+    <rect x="64" y="346" width="392" height="62" rx="28" fill="#FFD75E"/>
+    <!-- Laces -->
+    <line x1="224" y1="200" x2="262" y2="188" stroke="#FFF5E4" stroke-width="16" stroke-linecap="round"/>
+    <line x1="248" y1="232" x2="286" y2="220" stroke="#FFF5E4" stroke-width="16" stroke-linecap="round"/>
+    <circle cx="145" cy="128" r="18" fill="#FFD75E"/><circle cx="385" cy="186" r="14" fill="#7CF4FF"/>
+  </g>
+</svg>

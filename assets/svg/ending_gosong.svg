@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <circle cx="256" cy="256" r="224" fill="#FFB830" stroke="#1E1B3A" stroke-width="20"/>
+  <circle cx="256" cy="256" r="186" fill="#FF5757" stroke="#1E1B3A" stroke-width="14"/>
+  
+  <!-- Charred Silhouette + Flame -->
+  <path d="M256,115 C315,195 365,240 365,315 C365,380 315,415 256,415 C195,415 148,378 148,315 C148,255 198,205 256,115 Z" fill="#FFB830" stroke="#1E1B3A" stroke-width="14"/>
+  <circle cx="256" cy="295" r="56" fill="#2A2433" stroke="#1E1B3A" stroke-width="12"/>
+  <circle cx="238" cy="285" r="10" fill="#FFFFFF"/><circle cx="274" cy="285" r="10" fill="#FFFFFF"/>
+
+</svg>

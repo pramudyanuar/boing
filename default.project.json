@@ -1,0 +1,80 @@
+{
+  "name": "BOING! Bounce to Space",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "BedModels": {
+        "$className": "Folder"
+      },
+      "PropModels": {
+        "$className": "Folder"
+      },
+      "EnvModels": {
+        "$className": "Folder"
+      },
+      "BounceConfig": {
+        "$path": "src/shared/BounceConfig.luau"
+      },
+      "MeshManifest": {
+        "$path": "src/shared/MeshManifest.luau"
+      },
+      "UploadedModels": {
+        "$path": "src/shared/UploadedModels.luau"
+      },
+      "UpgradeCards": {
+        "$path": "src/shared/UpgradeCards.luau"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "BounceServer": {
+        "$path": "src/server/BounceServer.server.luau"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "SkyWorld": {
+          "$path": "src/client/SkyWorld.luau"
+        },
+        "VisualJuice": {
+          "$path": "src/client/VisualJuice.luau"
+        },
+        "AudioManager": {
+          "$path": "src/client/AudioManager.luau"
+        },
+        "CompanionProps": {
+          "$path": "src/client/CompanionProps.luau"
+        },
+        "BounceUI": {
+          "$path": "src/client/BounceUI.luau"
+        },
+        "BounceController": {
+          "$path": "src/client/BounceController.client.luau"
+        }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "FilteringEnabled": true
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Ambient": [0.38, 0.40, 0.49],
+        "Brightness": 1.65,
+        "ClockTime": 16.2,
+        "GeographicLatitude": 32,
+        "EnvironmentDiffuseScale": 0.85,
+        "EnvironmentSpecularScale": 1.0,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.25,
+        "Technology": "Future"
+      }
+    }
+  }
+}

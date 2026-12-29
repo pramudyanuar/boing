@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="coinG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFE680"/>
+      <stop offset="100%" stop-color="#F59B1A"/>
+    </linearGradient>
+  </defs>
+  <circle cx="512" cy="512" r="410" fill="url(#coinG)" stroke="#1E2233" stroke-width="28"/>
+  <circle cx="512" cy="512" r="325" fill="#FFB830" stroke="#CC7A00" stroke-width="18"/>
+  <polygon points="512,265 578,402 730,424 620,530 646,682 512,610 378,682 404,530 294,424 446,402"
+           fill="#FFF5E4" stroke="#1E2233" stroke-width="16" stroke-linejoin="round"/>
+</svg>

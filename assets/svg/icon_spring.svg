@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFE680"/>
+      <stop offset="50%" stop-color="#FFB830"/>
+      <stop offset="100%" stop-color="#CC7A00"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(-18 512 512)" fill="none" stroke-linecap="round">
+    <ellipse cx="512" cy="230" rx="220" ry="62" stroke="#1E2233" stroke-width="84"/>
+    <ellipse cx="512" cy="230" rx="220" ry="62" stroke="url(#gold)" stroke-width="50"/>
+    <ellipse cx="512" cy="370" rx="220" ry="62" stroke="#1E2233" stroke-width="84"/>
+    <ellipse cx="512" cy="370" rx="220" ry="62" stroke="url(#gold)" stroke-width="50"/>
+    <ellipse cx="512" cy="510" rx="220" ry="62" stroke="#1E2233" stroke-width="84"/>
+    <ellipse cx="512" cy="510" rx="220" ry="62" stroke="url(#gold)" stroke-width="50"/>
+    <ellipse cx="512" cy="650" rx="220" ry="62" stroke="#1E2233" stroke-width="84"/>
+    <ellipse cx="512" cy="650" rx="220" ry="62" stroke="url(#gold)" stroke-width="50"/>
+    <ellipse cx="512" cy="790" rx="220" ry="62" stroke="#1E2233" stroke-width="84"/>
+    <ellipse cx="512" cy="790" rx="220" ry="62" stroke="url(#gold)" stroke-width="50"/>
+  </g>
+</svg>

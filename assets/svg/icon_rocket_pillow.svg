@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Twin Thruster Nozzles -->
+  <g stroke="#1E2233" stroke-width="22" stroke-linejoin="round">
+    <path d="M350,740 L450,740 L470,875 L330,875 Z" fill="#8A9AB2"/>
+    <path d="M574,740 L674,740 L694,875 L554,875 Z" fill="#8A9AB2"/>
+    <ellipse cx="400" cy="875" rx="70" ry="26" fill="#FF5757"/>
+    <ellipse cx="624" cy="875" rx="70" ry="26" fill="#FF5757"/>
+    <!-- Coral Red Side Fins -->
+    <path d="M270,510 L145,670 L185,785 L310,695 Z" fill="#FF5757"/>
+    <path d="M754,510 L879,670 L839,785 L714,695 Z" fill="#FF5757"/>
+    <!-- Gold Straps -->
+    <path d="M300,220 C210,160 190,340 270,400" fill="none" stroke="#FFB830" stroke-width="52" stroke-linecap="round"/>
+    <path d="M724,220 C814,160 834,340 754,400" fill="none" stroke="#FFB830" stroke-width="52" stroke-linecap="round"/>
+    <!-- Puffy Warm Cream Pillow Body -->
+    <rect x="274" y="170" width="476" height="590" rx="150" fill="#FFF5E4"/>
+  </g>
+  <!-- Quilted Stitch Lines -->
+  <g stroke="#D9C5A8" stroke-width="12" stroke-linecap="round" opacity="0.85">
+    <line x1="512" y1="210" x2="512" y2="720"/>
+    <line x1="318" y1="365" x2="706" y2="365"/>
+    <line x1="318" y1="560" x2="706" y2="560"/>
+  </g>
+</svg>

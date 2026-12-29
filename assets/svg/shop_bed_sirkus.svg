@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="14" stroke-linejoin="round">
+    <!-- Gold Corner Posts -->
+    <rect x="78" y="150" width="28" height="150" rx="12" fill="#FFB830"/>
+    <rect x="406" y="150" width="28" height="150" rx="12" fill="#FFB830"/>
+    <circle cx="92" cy="142" r="24" fill="#FFD75E"/>
+    <circle cx="420" cy="142" r="24" fill="#FFD75E"/>
+    <!-- Red/Yellow Circus Base Drum -->
+    <path d="M64,270 L448,270 L432,395 C432,425 80,425 80,395 Z" fill="#FF5757"/>
+    <rect x="148" y="275" width="48" height="130" fill="#FFB830" stroke="none"/>
+    <rect x="316" y="275" width="48" height="130" fill="#FFB830" stroke="none"/>
+    <path d="M64,270 L448,270 L432,395 C432,425 80,425 80,395 Z" fill="none" stroke="#1E1B3A" stroke-width="14"/>
+    <!-- Round Trampoline Top -->
+    <ellipse cx="256" cy="264" rx="200" ry="62" fill="#2A4EA8"/>
+    <ellipse cx="256" cy="264" rx="125" ry="34" fill="#FFB830"/>
+    <ellipse cx="256" cy="264" rx="58" ry="16" fill="#FF5757"/>
+  </g>
+</svg>

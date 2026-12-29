@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="sh" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#78C2FF"/>
+      <stop offset="100%" stop-color="#2B7CE6"/>
+    </linearGradient>
+  </defs>
+  <path d="M512,98 L828,216 L802,542 C785,725 660,845 512,922 C364,845 239,725 222,542 L196,216 Z"
+        fill="url(#sh)" stroke="#1E2233" stroke-width="26" stroke-linejoin="round"/>
+  <path d="M512,162 L764,256 L744,524 C730,672 628,774 512,838 C396,774 294,672 280,524 L260,256 Z"
+        fill="#FFF5E4" stroke="#1E2233" stroke-width="18" stroke-linejoin="round"/>
+  <!-- Cute Mattress Quilted Cross inside Shield -->
+  <rect x="358" y="348" width="308" height="236" rx="46" fill="#4DA6FF" stroke="#1E2233" stroke-width="18"/>
+  <line x1="512" y1="366" x2="512" y2="566" stroke="#FFF5E4" stroke-width="14" stroke-linecap="round"/>
+  <line x1="378" y1="466" x2="646" y2="466" stroke="#FFF5E4" stroke-width="14" stroke-linecap="round"/>
+</svg>

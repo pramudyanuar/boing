@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Red Ribbon Tails -->
+  <polygon points="355,610 280,920 430,835 512,920 512,610" fill="#FF5757" stroke="#1E2233" stroke-width="24" stroke-linejoin="round"/>
+  <polygon points="669,610 744,920 594,835 512,920 512,610" fill="#E03B3B" stroke="#1E2233" stroke-width="24" stroke-linejoin="round"/>
+  <!-- Gold Medal -->
+  <circle cx="512" cy="400" r="290" fill="#FFB830" stroke="#1E2233" stroke-width="26"/>
+  <circle cx="512" cy="400" r="220" fill="#FFE07D" stroke="#CC7A00" stroke-width="16"/>
+  <polygon points="512,225 562,330 676,346 594,426 614,540 512,486 410,540 430,426 348,346 462,330"
+           fill="#FFB830" stroke="#1E2233" stroke-width="16" stroke-linejoin="round"/>
+</svg>

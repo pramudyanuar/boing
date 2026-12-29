@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="14" stroke-linejoin="round">
+    <!-- Heavy Steel Base with Hazard Stripes -->
+    <rect x="52" y="346" width="408" height="72" rx="20" fill="#4E586B"/>
+    <rect x="86" y="362" width="54" height="40" rx="8" fill="#FFB830"/>
+    <rect x="229" y="362" width="54" height="40" rx="8" fill="#FFB830"/>
+    <rect x="372" y="362" width="54" height="40" rx="8" fill="#FFB830"/>
+    <!-- Twin Hydraulic Pistons -->
+    <rect x="116" y="240" width="56" height="114" rx="12" fill="#FFB830"/>
+    <rect x="340" y="240" width="56" height="114" rx="12" fill="#FFB830"/>
+    <rect x="222" y="250" width="68" height="104" rx="14" fill="#9AA8BD"/>
+    <!-- Thick Industrial Steel Top -->
+    <rect x="44" y="168" width="424" height="88" rx="26" fill="#6F7D94"/>
+    <rect x="86" y="186" width="340" height="42" rx="14" fill="#323947"/>
+  </g>
+</svg>

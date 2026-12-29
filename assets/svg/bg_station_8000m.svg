@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <g stroke="#1E1B3A" stroke-width="16" stroke-linejoin="round">
+    <!-- Solar Panel Wings -->
+    <rect x="64" y="350" width="295" height="270" rx="22" fill="#4DA6FF"/>
+    <rect x="665" y="350" width="295" height="270" rx="22" fill="#4DA6FF"/>
+    <!-- Solar Grid Lines -->
+    <g stroke="#1E1B3A" stroke-width="10">
+      <line x1="162" y1="350" x2="162" y2="620"/><line x1="260" y1="350" x2="260" y2="620"/>
+      <line x1="64" y1="485" x2="359" y2="485"/>
+      <line x1="763" y1="350" x2="763" y2="620"/><line x1="861" y1="350" x2="861" y2="620"/>
+      <line x1="665" y1="485" x2="960" y2="485"/>
+    </g>
+    <!-- Connecting Truss -->
+    <rect x="345" y="452" width="334" height="66" rx="16" fill="#FFB830"/>
+    <!-- Central Space Station Module -->
+    <rect x="424" y="230" width="176" height="510" rx="64" fill="#FFF5E4"/>
+    <rect x="424" y="395" width="176" height="175" rx="22" fill="#FFB830"/>
+    <circle cx="512" cy="482" r="56" fill="#7CF4FF"/>
+    <!-- Dish Antenna -->
+    <path d="M442,230 Q512,135 582,230" fill="#FF5757"/>
+    <circle cx="512" cy="145" r="22" fill="#53F6C8"/>
+  </g>
+</svg>

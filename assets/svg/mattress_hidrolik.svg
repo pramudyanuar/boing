@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#5D687A"/>
+  <!-- Hazard Border -->
+  <rect x="24" y="24" width="976" height="976" rx="48" fill="none" stroke="#FFB830" stroke-width="48"/>
+  <rect x="24" y="24" width="976" height="976" rx="48" fill="none" stroke="#1E2233" stroke-width="48" stroke-dasharray="60 60"/>
+  <rect x="96" y="96" width="832" height="832" rx="36" fill="#465062" stroke="#1E2233" stroke-width="16"/>
+  <!-- Rivets -->
+  <g fill="#9AA8BD" stroke="#1E2233" stroke-width="8">
+    <circle cx="150" cy="150" r="22"/><circle cx="874" cy="150" r="22"/>
+    <circle cx="150" cy="874" r="22"/><circle cx="874" cy="874" r="22"/>
+  </g>
+  <!-- Center Hydraulic Pad -->
+  <circle cx="512" cy="512" r="220" fill="#2E3544" stroke="#FFB830" stroke-width="20"/>
+  <circle cx="512" cy="512" r="120" fill="#FFB830" stroke="#1E2233" stroke-width="16"/>
+</svg>

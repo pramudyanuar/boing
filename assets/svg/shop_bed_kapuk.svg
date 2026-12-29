@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="14" stroke-linejoin="round">
+    <!-- Wooden Legs & Base -->
+    <rect x="76" y="340" width="40" height="82" rx="14" fill="#B8763C"/>
+    <rect x="396" y="340" width="40" height="82" rx="14" fill="#B8763C"/>
+    <rect x="58" y="302" width="396" height="62" rx="22" fill="#D99B52"/>
+    <!-- Headboard -->
+    <rect x="74" y="135" width="364" height="90" rx="28" fill="#C48344"/>
+    <!-- Puffy Striped Mattress -->
+    <rect x="52" y="218" width="408" height="106" rx="42" fill="#FFF5E4"/>
+    <!-- Sky Blue Stripes -->
+    <rect x="128" y="226" width="36" height="90" fill="#4DA6FF" stroke="none" opacity="0.5"/>
+    <rect x="238" y="226" width="36" height="90" fill="#4DA6FF" stroke="none" opacity="0.5"/>
+    <rect x="348" y="226" width="36" height="90" fill="#4DA6FF" stroke="none" opacity="0.5"/>
+    <rect x="52" y="218" width="408" height="106" rx="42" fill="none" stroke="#1E1B3A" stroke-width="14"/>
+    <!-- Puffy Pillow -->
+    <rect x="132" y="162" width="248" height="68" rx="34" fill="#FFFFFF"/>
+  </g>
+</svg>

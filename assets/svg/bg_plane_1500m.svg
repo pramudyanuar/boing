@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <g stroke="#1E1B3A" stroke-width="18" stroke-linejoin="round">
+    <!-- Soft Cloud Bank -->
+    <g fill="#FFFDF7" opacity="0.92">
+      <circle cx="170" cy="760" r="95"/><circle cx="295" cy="730" r="115"/><circle cx="420" cy="765" r="88"/>
+      <circle cx="670" cy="780" r="92"/><circle cx="790" cy="745" r="112"/><circle cx="895" cy="775" r="82"/>
+    </g>
+    <!-- Cartoon Passenger Airplane -->
+    <g transform="rotate(-10 512 430)">
+      <!-- Tail Fin -->
+      <polygon points="185,390 120,210 245,210 295,390" fill="#FF5757"/>
+      <!-- Fuselage -->
+      <rect x="175" y="345" width="675" height="175" rx="88" fill="#FFF5E4"/>
+      <rect x="195" y="445" width="635" height="38" rx="16" fill="#FF5757" stroke="none"/>
+      <rect x="175" y="345" width="675" height="175" rx="88" fill="none" stroke="#1E1B3A" stroke-width="18"/>
+      <!-- Cockpit & Passenger Windows -->
+      <path d="M715,368 L805,368 C830,368 842,402 828,425 L715,425 Z" fill="#4DA6FF"/>
+      <g fill="#4DA6FF" stroke="#1E1B3A" stroke-width="12">
+        <circle cx="345" cy="405" r="24"/><circle cx="430" cy="405" r="24"/>
+        <circle cx="515" cy="405" r="24"/><circle cx="600" cy="405" r="24"/>
+      </g>
+      <!-- Chunky Red Wing -->
+      <polygon points="435,455 595,455 505,635 375,635" fill="#FF5757"/>
+      <ellipse cx="485" cy="575" rx="54" ry="30" fill="#FFB830"/>
+    </g>
+  </g>
+</svg>

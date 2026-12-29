@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="gal" cx="50%" cy="50%" r="55%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="22%" stop-color="#D7A6FF"/>
+      <stop offset="55%" stop-color="#7C4DFF"/>
+      <stop offset="100%" stop-color="#1E0B4A"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#gal)"/>
+  <g fill="none" stroke-linecap="round">
+    <circle cx="512" cy="512" r="410" stroke="#C58AFF" stroke-width="18" stroke-dasharray="120 45"/>
+    <circle cx="512" cy="512" r="300" stroke="#4DA6FF" stroke-width="16" stroke-dasharray="90 50"/>
+    <circle cx="512" cy="512" r="185" stroke="#FFB830" stroke-width="14" stroke-dasharray="60 35"/>
+  </g>
+  <g fill="#FFF5E4">
+    <circle cx="220" cy="250" r="14"/><circle cx="790" cy="290" r="18"/>
+    <circle cx="270" cy="760" r="16"/><circle cx="760" cy="750" r="12"/>
+  </g>
+</svg>

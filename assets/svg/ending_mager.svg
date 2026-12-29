@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <circle cx="256" cy="256" r="224" fill="#FFF5E4" stroke="#1E1B3A" stroke-width="20"/>
+  <circle cx="256" cy="256" r="186" fill="#4DA6FF" stroke="#1E1B3A" stroke-width="14"/>
+  
+  <!-- Pillow + Zzz Sleeping Icon -->
+  <rect x="128" y="258" width="256" height="96" rx="46" fill="#FFF5E4" stroke="#1E1B3A" stroke-width="14"/>
+  <text x="256" y="218" text-anchor="middle" font-family="sans-serif" font-weight="900" font-size="92" fill="#FFB830" stroke="#1E1B3A" stroke-width="8">Zzz</text>
+
+</svg>

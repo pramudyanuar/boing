@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="sb" cx="50%" cy="50%" r="70%">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#F7E4C4"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#sb)"/>
+  <!-- Diamond Quilt Grid -->
+  <g stroke="#E3C494" stroke-width="10" opacity="0.75">
+    <line x1="0" y1="256" x2="256" y2="0"/><line x1="0" y1="512" x2="512" y2="0"/>
+    <line x1="0" y1="768" x2="768" y2="0"/><line x1="0" y1="1024" x2="1024" y2="0"/>
+    <line x1="256" y1="1024" x2="1024" y2="256"/><line x1="512" y1="1024" x2="1024" y2="512"/>
+    <line x1="768" y1="1024" x2="1024" y2="768"/>
+    <line x1="0" y1="768" x2="256" y2="1024"/><line x1="0" y1="512" x2="512" y2="1024"/>
+    <line x1="0" y1="256" x2="768" y2="1024"/><line x1="0" y1="0" x2="1024" y2="1024"/>
+    <line x1="256" y1="0" x2="1024" y2="768"/><line x1="512" y1="0" x2="1024" y2="512"/>
+    <line x1="768" y1="0" x2="1024" y2="256"/>
+  </g>
+  <rect x="30" y="30" width="964" height="964" rx="72" fill="none" stroke="#FFB830" stroke-width="32"/>
+  <rect x="74" y="74" width="876" height="876" rx="52" fill="none" stroke="#1E2233" stroke-width="10"/>
+  <!-- Gold Crown Star Center -->
+  <circle cx="512" cy="512" r="155" fill="#FFB830" stroke="#1E2233" stroke-width="16"/>
+  <polygon points="512,385 552,470 646,484 578,550 594,644 512,600 430,644 446,550 378,484 472,470"
+           fill="#FFF5E4" stroke="#1E2233" stroke-width="12" stroke-linejoin="round"/>
+</svg>

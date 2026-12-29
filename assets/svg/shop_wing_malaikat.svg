@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <g stroke="#1E1B3A" stroke-width="16" stroke-linejoin="round">
+    <!-- Left Wing -->
+    <path d="M236,270 C180,150 62,120 44,195 C32,245 78,295 110,308 C82,340 102,386 156,374 C196,364 224,332 236,304 Z" fill="#FFFFFF"/>
+    <path d="M220,274 C178,200 104,185 94,230 C88,258 122,292 162,306 Z" fill="#FFE899"/>
+    <!-- Right Wing -->
+    <path d="M276,270 C332,150 450,120 468,195 C480,245 434,295 402,308 C430,340 410,386 356,374 C316,364 288,332 276,304 Z" fill="#FFFFFF"/>
+    <path d="M292,274 C334,200 408,185 418,230 C424,258 390,292 350,306 Z" fill="#FFE899"/>
+    <!-- Center Emblem -->
+    <circle cx="256" cy="280" r="42" fill="#FFB830"/>
+  </g>
+</svg>

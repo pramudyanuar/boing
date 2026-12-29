@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="cardBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#66E07A"/>
+      <stop offset="100%" stop-color="#2EA84C"/>
+    </linearGradient>
+    <radialGradient id="artBg" cx="50%" cy="40%" r="65%">
+      <stop offset="0%" stop-color="#2B8A4E"/>
+      <stop offset="100%" stop-color="#155431"/>
+    </radialGradient>
+    <linearGradient id="creamBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#FFF0D6"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Card Body -->
+  <rect x="132" y="64" width="760" height="896" rx="72" fill="url(#cardBg)" stroke="#1E2233" stroke-width="22"/>
+  <!-- Inner Bevel Highlight -->
+  <rect x="154" y="86" width="716" height="852" rx="56" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="10"/>
+  <!-- Top Glossy Sheen -->
+  <path d="M180,94 L844,94 Q866,94 866,120 L866,165 Q512,210 158,165 L158,120 Q158,94 180,94 Z" fill="url(#gloss)"/>
+
+  <!-- Top Art Window (Empty for Icon Overlay) -->
+  <rect x="196" y="138" width="632" height="395" rx="40" fill="url(#artBg)" stroke="#206B34" stroke-width="14"/>
+  <rect x="196" y="138" width="632" height="395" rx="40" fill="none" stroke="#1E2233" stroke-width="10"/>
+
+  <!-- Bottom Warm Cream (#FFF5E4) Empty Text Box -->
+  <rect x="196" y="566" width="632" height="328" rx="38" fill="url(#creamBg)" stroke="#206B34" stroke-width="12"/>
+  <rect x="196" y="566" width="632" height="328" rx="38" fill="none" stroke="#1E2233" stroke-width="10"/>
+  <rect x="214" y="584" width="596" height="292" rx="28" fill="none" stroke="#E8D2B5" stroke-width="6"/>
+
+  
+        <!-- Corner Cartoon Leaves -->
+        <g stroke="#1E2233" stroke-width="10" stroke-linejoin="round">
+          <path d="M135,95 C135,55 215,55 230,115 C185,135 135,125 135,95 Z" fill="#7CF06E"/>
+          <path d="M889,95 C889,55 809,55 794,115 C839,135 889,125 889,95 Z" fill="#7CF06E"/>
+          <path d="M135,929 C135,969 215,969 230,909 C185,889 135,899 135,929 Z" fill="#52D15A"/>
+          <path d="M889,929 C889,969 809,969 794,909 C839,889 889,899 889,929 Z" fill="#52D15A"/>
+        </g>
+        
+</svg>
