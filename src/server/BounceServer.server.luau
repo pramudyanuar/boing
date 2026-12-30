@@ -433,10 +433,12 @@ local function ensureRemotes(): (
 						end
 					end
 				end
-				-- CRITICAL: Blender FBX (axis_forward=-Z) faces +Z vs our local .mesh (-Z), so align PivotRoot 180° on Y!
-				-- Every :PivotTo() across Shops, Beds, Wings, Eggs, Trees, Portals & SkyWorld now faces 100% FORWARD!
+				-- Align upright PivotRoot:
+				-- Shops, Beds, Env, Eggs, Props natively face -Z (Front) after Blender bake_space_transform!
+				-- Wings sweep back along +Z when rotated 180° on Y (visually verified on Sayap Dewa!).
 				local existingPivot = wrap:FindFirstChild("PivotRoot")
-				local pivotCF = CFrame.Angles(0, math.pi, 0)
+				local needsYawFlip = (string.sub(modelName, 1, 5) == "Wing_" or modelName == "Sky_Bounce_Wings")
+				local pivotCF = if needsYawFlip then CFrame.Angles(0, math.pi, 0) else CFrame.new(0, 0, 0)
 				if not existingPivot then
 					local pivotRoot = Instance.new("Part")
 					pivotRoot.Name = "PivotRoot"

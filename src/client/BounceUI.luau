@@ -5096,9 +5096,9 @@ function BounceUI.Create(): BounceUIHandle
 				child.AnchorPoint = Vector2.new(0.5, 1)
 				child.Position = UDim2.new(0.5, 0, 1, -8)
 			elseif name == "AdminToggleBtn" then
-				-- Keep Admin Panel accessible for the owner on phones, cleanly spaced below LUCK pill & above thumbstick!
+				-- Keep Admin Panel accessible for the owner on phones, clearly below LUCK pill with clean gap!
 				child.AnchorPoint = Vector2.new(0, 0)
-				child.Position = UDim2.fromOffset(8, 228)
+				child.Position = UDim2.fromOffset(8, 250)
 			elseif name == "AdminPanel" then
 				child.AnchorPoint = Vector2.new(0.5, 0.5)
 				child.Position = UDim2.fromScale(0.5, 0.5)
