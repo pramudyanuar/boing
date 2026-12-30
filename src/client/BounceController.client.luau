@@ -941,6 +941,44 @@ local function applyProfileFromServer(profile: any): ()
 	refreshHUDState()
 end
 
+-- Auto hot-swap 3D Pets / Wings / Shoes / Beds as Stage 2 background models arrive after relog/join!
+;(function()
+	local pendingReapply = false
+	local function scheduleGearReapply(): ()
+		if pendingReapply then
+			return
+		end
+		pendingReapply = true
+		task.delay(0.45, function()
+			pendingReapply = false
+			if not isBouncing then
+				applyBedVisuals(getEquippedBed())
+			end
+			local char = localPlayer.Character
+			if char then
+				local wing = getEquippedWing()
+				local shoe = getEquippedShoe()
+				companions:SetPlayerWings(char, wing.HasWings, wing.WingColor, wing.WingMaterial, wing.Id)
+				companions:SetPlayerShoes(char, shoe.Id, shoe.AccentColor)
+				companions:SetPlayerTrail(char, luckState.EquippedTrail)
+			end
+			companions:SetActivePets(getEquippedPetInstances())
+		end)
+	end
+
+	ReplicatedStorage:GetAttributeChangedSignal("BoingModelsReady"):Connect(function()
+		if ReplicatedStorage:GetAttribute("BoingModelsReady") == true then
+			scheduleGearReapply()
+		end
+	end)
+	for _, folderName in ipairs({ "PropModels", "BedModels" }) do
+		local f = ReplicatedStorage:FindFirstChild(folderName)
+		if f then
+			f.ChildAdded:Connect(scheduleGearReapply)
+		end
+	end
+end)()
+
 local function grantRunSkyCoins(rawAmount: number): number
 	local magnetMult = 1.0 + (cardStacks.MagnetKoin or 0) * 0.50
 	local feverCoinMult = if perfectStreak >= BounceConfig.FEVER_PERFECT_STREAK then 3.0 else 1.0

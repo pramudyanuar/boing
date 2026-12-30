@@ -1113,8 +1113,13 @@ function CompanionProps.Create(): CompanionPropsHandle
 			end
 
 			local petYawFlip = if sp.Root:IsA("MeshPart") then math.pi else 0
-			sp.Root.CFrame = CFrame.lookAt(sp.CurrentPos, sp.CurrentPos + flatLook)
+			local targetCF = CFrame.lookAt(sp.CurrentPos, sp.CurrentPos + flatLook)
 				* CFrame.Angles(math.sin(ph * 0.8) * 0.08, petYawFlip, math.cos(ph) * 0.06)
+			if sp.Model.PrimaryPart then
+				sp.Model:PivotTo(targetCF)
+			else
+				sp.Root.CFrame = targetCF
+			end
 		end
 	end
 
