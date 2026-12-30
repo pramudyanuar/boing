@@ -350,132 +350,203 @@ local function ensureRemotes(): (
 		end
 	end
 
-	-- PARALLEL CLOUD PRELOAD: fire every InsertService:LoadAsset at once instead of one-by-one (cuts server start from minutes to seconds!)
-	local preloadedCloud: { [string]: Instance } = {}
-	do
-		local pending = 0
-		for preName in pairs(MeshManifest.MODELS) do
-			local preId = UploadedModels[preName]
-			if type(preId) == "number" and preId > 0 then
-				pending += 1
-				task.spawn(function()
-					for _ = 1, 3 do
-						local okPre, cont = pcall(function()
-							return InsertService:LoadAsset(preId)
-						end)
-						if okPre and cont then
-							preloadedCloud[preName] = cont
-							break
-						end
-						task.wait(1)
-					end
-					pending -= 1
-				end)
-			end
-		end
-		local preT0 = os.clock()
-		while pending > 0 and os.clock() - preT0 < 45 do
-			task.wait()
-		end
-	end
+	;(function() -- isolated closure: own local-register frame
+	-- TRUE LOBBY-FIRST TWO-STAGE STREAMING:
+	-- Stage 1: Load ONLY the 17 models actually visible in the Lobby first (uncongested, ~2-4s!).
+	-- Stage 2: Once the Lobby & player are live, silently stream the remaining 43 Sky/Pet/Gear models in the background!
+	local LOBBY_CRITICAL_MODELS: { [string]: boolean } = {
+		Shop_Booth = true,
+		Shop_T1_Kasur = true,
+		Shop_T2_Sepatu = true,
+		Shop_T3_Sayap = true,
+		Shop_T4_Rebirth = true,
+		Env_OrganicTree = true,
+		Env_Townhouse = true,
+		Env_PortalGate = true,
+		Env_BedroomStarter = true,
+		Prop_ShopShoe = true,
+		Prop_ShopWing = true,
+		Egg_T1_Awan = true,
+		Egg_T2_Galaksi = true,
+		Egg_T3_Mythic = true,
+		Bed_T1_Kapuk = true,
+		Bed_T2_Springbed = true,
+		Bed_T6_PortalGravitasi = true,
+	}
 
-	-- Auto-populate all 21 Blender 3D models via local rbxasset://models/boing/*.mesh (ZERO manual import!)
-	for modelName, submeshes in pairs(MeshManifest.MODELS) do
-		local targetFolder: Folder? = nil
+	local function getTargetFolderForModel(modelName: string): Folder?
 		if string.sub(modelName, 1, 4) == "Bed_" then
-			targetFolder = assetFolders["BedModels"]
+			return assetFolders["BedModels"]
 		elseif string.sub(modelName, 1, 5) == "Prop_" or string.sub(modelName, 1, 5) == "Shoe_" or string.sub(modelName, 1, 5) == "Wing_" or string.sub(modelName, 1, 4) == "Egg_" or string.sub(modelName, 1, 4) == "Pet_" then
-			targetFolder = assetFolders["PropModels"]
+			return assetFolders["PropModels"]
 		elseif string.sub(modelName, 1, 4) == "Env_" or string.sub(modelName, 1, 5) == "Shop_" then
-			targetFolder = assetFolders["EnvModels"]
+			return assetFolders["EnvModels"]
+		end
+		return nil
+	end
+
+	local function installOneModel(modelName: string, submeshes: any, container: Instance?): ()
+		local targetFolder = getTargetFolderForModel(modelName)
+		if not targetFolder or targetFolder:FindFirstChild(modelName) then
+			if container then
+				container:Destroy()
+			end
+			return
 		end
 
-		if targetFolder and not targetFolder:FindFirstChild(modelName) then
-			-- 1) If published to Roblox Cloud via tools/upload_assets_opencloud.py, use the parallel-preloaded cloud MeshPart Model!
-			local cloudAssetId = UploadedModels[modelName]
-			if type(cloudAssetId) == "number" and cloudAssetId > 0 then
-				local container: Instance? = preloadedCloud[modelName]
-				local okLoad = container ~= nil
-				if okLoad and container then
-					local loadedModel: Instance? = container:FindFirstChildWhichIsA("Model") or container:FindFirstChildWhichIsA("BasePart")
-					if loadedModel then
-						local wrap: Model
-						if loadedModel:IsA("Model") then
-							wrap = loadedModel
-						else
-							wrap = Instance.new("Model")
-							loadedModel.Parent = wrap
+		if container then
+			local loadedModel: Instance? = container:FindFirstChildWhichIsA("Model") or container:FindFirstChildWhichIsA("BasePart")
+			if loadedModel then
+				local wrap: Model
+				if loadedModel:IsA("Model") then
+					wrap = loadedModel
+				else
+					wrap = Instance.new("Model")
+					loadedModel.Parent = wrap
+				end
+				wrap.Name = modelName
+				local firstCloudPart: BasePart? = nil
+				for _, d in ipairs(wrap:GetDescendants()) do
+					if d:IsA("BasePart") then
+						if not firstCloudPart then
+							firstCloudPart = d
 						end
-						wrap.Name = modelName
-						local firstCloudPart: BasePart? = nil
-						for _, d in ipairs(wrap:GetDescendants()) do
-							if d:IsA("BasePart") then
-								if not firstCloudPart then
-									firstCloudPart = d
-								end
-								d.Anchored = true
-								d.CanCollide = false
-								if string.find(d.Name, "_GlassSole", 1, true) then
-									d.Material = Enum.Material.Glass
-									d.Transparency = 0.52
-									d.Color = Color3.fromRGB(77, 238, 255)
-								elseif string.find(d.Name, "_Springs", 1, true) then
-									d.Material = Enum.Material.Metal
-								end
-							end
+						d.Anchored = true
+						d.CanCollide = false
+						if string.find(d.Name, "_GlassSole", 1, true) then
+							d.Material = Enum.Material.Glass
+							d.Transparency = 0.52
+							d.Color = Color3.fromRGB(77, 238, 255)
+						elseif string.find(d.Name, "_Springs", 1, true) then
+							d.Material = Enum.Material.Metal
 						end
-						if not wrap.PrimaryPart and firstCloudPart then
-							wrap.PrimaryPart = firstCloudPart
-						end
-						wrap.Parent = targetFolder
-						container:Destroy()
-						continue
 					end
-					container:Destroy()
 				end
+				if not wrap.PrimaryPart and firstCloudPart then
+					wrap.PrimaryPart = firstCloudPart
+				end
+				wrap.Parent = targetFolder
+				container:Destroy()
+				return
 			end
+			container:Destroy()
+		end
 
-			-- 2) Local Studio fallback via MeshManifest (zero manual import!)
-			local model = Instance.new("Model")
-			model.Name = modelName
-			local firstPart: Part? = nil
-
-			for _, sm in ipairs(submeshes) do
-				local part = Instance.new("Part")
-				part.Name = sm.Name
-				part.Size = sm.Size
-				part.CFrame = CFrame.new(sm.Center)
-				part.Color = Color3.fromRGB(255, 255, 255)
-				part.Material = Enum.Material.SmoothPlastic
-				if string.find(sm.Name, "_GlassSole", 1, true) then
-					part.Material = Enum.Material.Glass
-					part.Transparency = 0.52
-					part.Color = Color3.fromRGB(77, 238, 255)
-				elseif string.find(sm.Name, "_Springs", 1, true) then
-					part.Material = Enum.Material.Metal
-				end
-				part.Anchored = true
-				part.CanCollide = false
-				part.TopSurface = Enum.SurfaceType.Smooth
-				part.BottomSurface = Enum.SurfaceType.Smooth
-
-				local mesh = Instance.new("SpecialMesh")
-				mesh.MeshType = Enum.MeshType.FileMesh
-				mesh.MeshId = sm.MeshId
-				mesh.TextureId = sm.TextureId
-				mesh.Scale = Vector3.new(1, 1, 1)
-				mesh.Parent = part
-
-				part.Parent = model
-				if not firstPart then
-					firstPart = part
-				end
+		-- Local Studio fallback via MeshManifest (zero manual import!)
+		local model = Instance.new("Model")
+		model.Name = modelName
+		for _, sm in ipairs(submeshes) do
+			local part = Instance.new("Part")
+			part.Name = sm.Name
+			part.Size = sm.Size
+			part.CFrame = CFrame.new(sm.Center)
+			part.Color = Color3.fromRGB(255, 255, 255)
+			part.Material = Enum.Material.SmoothPlastic
+			if string.find(sm.Name, "_GlassSole", 1, true) then
+				part.Material = Enum.Material.Glass
+				part.Transparency = 0.52
+				part.Color = Color3.fromRGB(77, 238, 255)
+			elseif string.find(sm.Name, "_Springs", 1, true) then
+				part.Material = Enum.Material.Metal
 			end
+			part.Anchored = true
+			part.CanCollide = false
+			part.TopSurface = Enum.SurfaceType.Smooth
+			part.BottomSurface = Enum.SurfaceType.Smooth
 
-			model.WorldPivot = CFrame.new(0, 0, 0)
-			model.Parent = targetFolder
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.FileMesh
+			mesh.MeshId = sm.MeshId
+			mesh.TextureId = sm.TextureId
+			mesh.Scale = Vector3.new(1, 1, 1)
+			mesh.Parent = part
+			part.Parent = model
+		end
+		model.WorldPivot = CFrame.new(0, 0, 0)
+		model.Parent = targetFolder
+	end
+
+	local preloadStart = os.clock()
+	local criticalList: { string } = {}
+	local deferredList: { string } = {}
+	for modelName in pairs(MeshManifest.MODELS) do
+		if LOBBY_CRITICAL_MODELS[modelName] then
+			table.insert(criticalList, modelName)
+		else
+			table.insert(deferredList, modelName)
 		end
 	end
+
+	-- STAGE 1: Load ONLY the 17 Lobby-critical models first (parallel, uncongested, 8s cap!)
+	local criticalLoaded: { [string]: Instance } = {}
+	local pendingCrit = 0
+	for _, mName in ipairs(criticalList) do
+		local aid = UploadedModels[mName]
+		if type(aid) == "number" and aid > 0 then
+			pendingCrit += 1
+			task.spawn(function()
+				for _ = 1, 2 do
+					local ok, cont = pcall(function()
+						return InsertService:LoadAsset(aid)
+					end)
+					if ok and cont then
+						criticalLoaded[mName] = cont
+						break
+					end
+					task.wait(0.4)
+				end
+				pendingCrit -= 1
+			end)
+		end
+	end
+	while pendingCrit > 0 and os.clock() - preloadStart < 8 do
+		task.wait()
+	end
+	for _, mName in ipairs(criticalList) do
+		installOneModel(mName, MeshManifest.MODELS[mName], criticalLoaded[mName])
+		criticalLoaded[mName] = nil
+	end
+	print(string.format("[BOING] Stage 1 Lobby models (%d) ready in %.2fs! Streaming %d sky/pet/gear models in background...", #criticalList, os.clock() - preloadStart, #deferredList))
+
+	-- STAGE 2: Stream the remaining 43 Sky/Pet/High-Tier Gear models in smooth batches of 8 while players already explore Lobby!
+	task.spawn(function()
+		local BATCH = 8
+		for i = 1, #deferredList, BATCH do
+			local batchPending = 0
+			local batchEnd = math.min(i + BATCH - 1, #deferredList)
+			for j = i, batchEnd do
+				local mName = deferredList[j]
+				local aid = UploadedModels[mName]
+				if type(aid) == "number" and aid > 0 then
+					batchPending += 1
+					task.spawn(function()
+						local loadedCont: Instance? = nil
+						for _ = 1, 3 do
+							local ok, cont = pcall(function()
+								return InsertService:LoadAsset(aid)
+							end)
+							if ok and cont then
+								loadedCont = cont
+								break
+							end
+							task.wait(0.8)
+						end
+						installOneModel(mName, MeshManifest.MODELS[mName], loadedCont)
+						batchPending -= 1
+					end)
+				else
+					installOneModel(mName, MeshManifest.MODELS[mName], nil)
+				end
+			end
+			local bT0 = os.clock()
+			while batchPending > 0 and os.clock() - bT0 < 15 do
+				task.wait(0.1)
+			end
+		end
+		ReplicatedStorage:SetAttribute("BoingModelsReady", true)
+		print(string.format("[BOING] Stage 2 ALL background models installed in %.1fs!", os.clock() - preloadStart))
+	end)
+	end)() -- end lobby-first model loading closure
 
 	local existing = ReplicatedStorage:FindFirstChild(REMOTES_FOLDER_NAME)
 	local folder: Folder
@@ -5844,6 +5915,8 @@ ensureBaseplate()
 -- Populate ReplicatedStorage BedModels / PropModels / EnvModels FIRST so Lobby 3D Shops, Trees & Displays load immediately!
 local updateStatsRemote, setBouncingRemote, unlockEndingRemote, afkTrainRemote, monetizationEvent, getProfileFunc, finishRunFunc, buyOrEquipBedFunc, rebirthFunc, adminActionFunc, claimDailyLoginFunc, claimDailyMissionFunc, requestMonetizationFunc, hatchEggFunc, equipPetFunc, evolvePetFunc, gachaSpinFunc = ensureRemotes()
 local bounceBed = ensureBounceBed()
+-- Signal clients immediately that Lobby + Arenas are ready so Loading Screen closes right away!
+Workspace:SetAttribute("BoingMapReady", true)
 
 local function refreshOverheadTitle(player: Player, profile: PlayerSaveData): ()
 	local char = player.Character
