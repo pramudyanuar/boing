@@ -220,6 +220,7 @@ function BounceUI.Create(): BounceUIHandle
 	screenGui.Name = "BounceHUD"
 	screenGui.ResetOnSpawn = false
 	screenGui.IgnoreGuiInset = true
+	screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 	screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	screenGui.Parent = playerGui
 
@@ -4985,18 +4986,25 @@ function BounceUI.Create(): BounceUIHandle
 		end
 
 		local isPhone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-		local hudScales: { UIScale } = {}
+		local hudScales: { { Scale: UIScale, Mult: number } } = {}
 
-		-- Phones report a small viewport (~370 tall), so scale against a ~600px design height
-		-- and bump tiny text so everything stays readable.
+		-- Phones report a compact viewport (~360-420px tall); scale smoothly & tighten right/left edges!
 		local function computeHudScale(): number
 			local cam = Workspace.CurrentCamera
 			local h = if cam then cam.ViewportSize.Y else 720
 			if isPhone then
-				return math.clamp(h / 600, 0.5, 0.9)
+				return math.clamp(h / 660, 0.48, 0.72)
 			end
 			return math.clamp(h / 720, 0.72, 1)
 		end
+
+		local PHONE_SCALE_MULT: { [string]: number } = {
+			TitleHero = 0.76,
+			RetentionQuickBar = 0.96,
+			NextBedGoal = 0.92,
+			LobbyQuickDock = 0.92,
+			SettingsDock = 0.90,
+		}
 
 		local PHONE_HIDDEN: { [string]: boolean } = {
 			AdminToggleBtn = true,
@@ -5034,8 +5042,55 @@ function BounceUI.Create(): BounceUIHandle
 
 		local function refreshHudScales(): ()
 			local s = computeHudScale()
-			for _, sc in ipairs(hudScales) do
-				sc.Scale = s
+			for _, entry in ipairs(hudScales) do
+				entry.Scale.Scale = s * entry.Mult
+			end
+		end
+
+		local function applyPhoneLayout(child: GuiObject): ()
+			if not isPhone then
+				return
+			end
+			local name = child.Name
+			if name == "ResourcePanel" then
+				child.Position = UDim2.fromOffset(8, 52)
+			elseif name == "TitleHero" then
+				child.AnchorPoint = Vector2.new(0.5, 0)
+				child.Position = UDim2.new(0.36, 0, 0, 4)
+			elseif name == "ServerEventBanner" then
+				child.Position = UDim2.new(0.5, 0, 0, 62)
+			elseif name == "TournamentBanner" then
+				child.Position = UDim2.new(0.5, 0, 0, 86)
+			elseif name == "RetentionQuickBar" then
+				child.AnchorPoint = Vector2.new(1, 0)
+				child.Position = UDim2.new(1, -6, 0, 6)
+			elseif name == "NextBedGoal" then
+				child.AnchorPoint = Vector2.new(1, 0)
+				child.Position = UDim2.new(1, -6, 0, 38)
+			elseif name == "LobbyQuickDock" then
+				-- Convert tall 1-column stack into compact 2-column top-right grid!
+				-- Uses the right screen space AND stays well above the bottom-right Roblox Jump button!
+				child.AnchorPoint = Vector2.new(1, 0)
+				child.Position = UDim2.new(1, -6, 0, 92)
+				child.Size = UDim2.fromOffset(396, 200)
+				local oldList = child:FindFirstChildOfClass("UIListLayout")
+				if oldList then
+					oldList:Destroy()
+				end
+				if not child:FindFirstChildOfClass("UIGridLayout") then
+					local grid = Instance.new("UIGridLayout")
+					grid.CellSize = UDim2.fromOffset(186, 54)
+					grid.CellPadding = UDim2.fromOffset(18, 12)
+					grid.FillDirection = Enum.FillDirection.Horizontal
+					grid.FillDirectionMaxCells = 2
+					grid.HorizontalAlignment = Enum.HorizontalAlignment.Right
+					grid.VerticalAlignment = Enum.VerticalAlignment.Top
+					grid.SortOrder = Enum.SortOrder.LayoutOrder
+					grid.Parent = child
+				end
+			elseif name == "SettingsDock" then
+				child.AnchorPoint = Vector2.new(0.5, 1)
+				child.Position = UDim2.new(0.5, 0, 1, -8)
 			end
 		end
 
@@ -5046,12 +5101,14 @@ function BounceUI.Create(): BounceUIHandle
 			if child:FindFirstChild("MobileHudScale") or child:FindFirstChildOfClass("UIScale") then
 				return
 			end
+			local mult = if isPhone then (PHONE_SCALE_MULT[child.Name] or 1.0) else 1.0
 			local sc = Instance.new("UIScale")
 			sc.Name = "MobileHudScale"
-			sc.Scale = computeHudScale()
+			sc.Scale = computeHudScale() * mult
 			sc.Parent = child
-			table.insert(hudScales, sc)
+			table.insert(hudScales, { Scale = sc, Mult = mult })
 			if isPhone then
+				applyPhoneLayout(child)
 				hideOnPhone(child)
 				for _, d in ipairs(child:GetDescendants()) do
 					hideOnPhone(d)
@@ -5061,10 +5118,6 @@ function BounceUI.Create(): BounceUIHandle
 					hideOnPhone(d)
 					boostText(d)
 				end)
-				-- keep the music / sfx / shake chips clear of the Roblox jump button
-				if child.Name == "SettingsDock" then
-					child.Position = UDim2.new(1, -210, 1, -12)
-				end
 			end
 		end
 
