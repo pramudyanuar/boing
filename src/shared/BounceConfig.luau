@@ -775,51 +775,51 @@ BounceConfig.DAILY_LOGIN_REWARDS = {
 -- Robux Monetization IDs (Ganti 0 dengan ID Game Pass / Dev Product asli dari Creator Hub saat publish!)
 -- Saat ID = 0 di Roblox Studio, fitur bisa dites gratis langsung untuk QA.
 BounceConfig.MONETIZATION = {
-	ReviveProductId = 0,       -- Developer Product (25 Robux, max 1x per run, muncul setelah >500m)
+	ReviveProductId = 3756245610,       -- Developer Product (25 Robux, max 1x per run, muncul setelah >500m)
 	ReviveMinMeters = 500,
 	RevivePriceRobux = 25,
 
-	DoubleCoinsPassId = 0,     -- Game Pass (149 Robux, 2x Koin Permanen — tidak ikut reset saat Rebirth!)
+	DoubleCoinsPassId = 2135359242,     -- Game Pass (149 Robux, 2x Koin Permanen — tidak ikut reset saat Rebirth!)
 	DoubleCoinsPriceRobux = 149,
 
-	VipPassId = 0,             -- Game Pass (249 Robux, VIP Aura Emas + Trail Pelangi + Bonus +15% Skill!)
+	VipPassId = 2135401248,             -- Game Pass (249 Robux, VIP Aura Emas + Trail Pelangi + Bonus +15% Skill!)
 	VipPriceRobux = 249,
 
-	ExtraPetSlotsPassId = 0,   -- Game Pass (199 Robux, +2 Slot Pet -> Maksimal 5 Pet Sekaligus!)
+	ExtraPetSlotsPassId = 2135598958,   -- Game Pass (199 Robux, +2 Slot Pet -> Maksimal 5 Pet Sekaligus!)
 	ExtraPetSlotsPriceRobux = 199,
 
 	-- 🍀 LUCK GAME PASSES & TIMED LUCK POTIONS (Boost Peluang Gacha Telur!)
-	LuckyPassId = 0,           -- Game Pass (149 Robux, x2 LUCK Permanen untuk semua Telur!)
+	LuckyPassId = 2135562974,           -- Game Pass (149 Robux, x2 LUCK Permanen untuk semua Telur!)
 	LuckyPriceRobux = 149,
 
-	SuperLuckyPassId = 0,      -- Game Pass (349 Robux, x4 LUCK Permanen — stack sama Lucky Pass -> x8!)
+	SuperLuckyPassId = 2135081835,      -- Game Pass (349 Robux, x4 LUCK Permanen — stack sama Lucky Pass -> x8!)
 	SuperLuckyPriceRobux = 349,
 
-	MegaLuckPotionProductId = 0, -- Dev Product (39 Robux, Ramuan Mega Luck x5 selama 10 Menit!)
+	MegaLuckPotionProductId = 3756245647, -- Dev Product (39 Robux, Ramuan Mega Luck x5 selama 10 Menit!)
 	MegaLuckPotionPriceRobux = 39,
 	CoinLuckPotionCost = 2500, -- Ramuan Luck x2 selama 10 Menit (beli pakai Koin!)
 	LuckPotionDurationSec = 600,
 
 	-- 🎡 Daily Wheel & 🎫 Season Pass Monetization IDs
-	WheelSpin1xProductId = 0,
+	WheelSpin1xProductId = 3756245669,
 	WheelSpin1xPriceRobux = 29,
-	SeasonPremiumPassId = 0,
+	SeasonPremiumPassId = 2135431239,
 	SeasonPremiumPriceRobux = 299,
 
 	-- 🥚 Triple-Hatch & Auto-Hatch Game Passes
-	TripleHatchPassId = 0,
+	TripleHatchPassId = 2135263469,
 	TripleHatchPriceRobux = 199,
-	AutoHatchPassId = 0,
+	AutoHatchPassId = 2135261398,
 	AutoHatchPriceRobux = 149,
 
 	-- 💎 VIP Cosmic Arena (Exclusive 2nd Arena: Koin x3 • Power x1.5 • Season XP x2!)
-	VipArenaPassId = 0,
+	VipArenaPassId = 2135658534,
 	VipArenaPriceRobux = 299,
 
 	-- Gacha Robux Spin Developer Products (isi ID DevProduct asli dari Creator Hub saat publish!)
-	GachaSpin1xProductId = 0,  -- 1x Robux Luck Spin (29 Robux • 2x Luck)
-	GachaSpin3xProductId = 0,  -- 3x Robux Bundle Spin (79 Robux • 3x Luck)
-	GachaSpin10xProductId = 0, -- 10x Mega Sultan Spin (249 Robux • Dijamin Legendary+ & 5x Luck!)
+	GachaSpin1xProductId = 3756245688,  -- 1x Robux Luck Spin (29 Robux • 2x Luck)
+	GachaSpin3xProductId = 3756245725,  -- 3x Robux Bundle Spin (79 Robux • 3x Luck)
+	GachaSpin10xProductId = 3756245760, -- 10x Mega Sultan Spin (249 Robux • Dijamin Legendary+ & 5x Luck!)
 }
 
 export type GachaRewardKind = "Coins" | "Skill" | "Pet"
@@ -1627,7 +1627,7 @@ BounceConfig.EGG_TIERS = {
 		Name = "Telur Cyber VIP",
 		Cost = 0,
 		RobuxPrice = 49,
-		ProductId = 0, -- Isi DevProduct ID R$49 dari Creator Hub saat publish (0 = gratis tes Studio!)
+		ProductId = 3756245778, -- Isi DevProduct ID R$49 dari Creator Hub saat publish (0 = gratis tes Studio!)
 		ModelName = "Egg_T2_Galaksi",
 		CustomPool = {
 			{ PetId = "NagaMini", Weight = 60.0, Evolve = 0 },
@@ -1646,7 +1646,7 @@ BounceConfig.EGG_TIERS = {
 		Name = "Telur Mythic Sultan",
 		Cost = 0,
 		RobuxPrice = 99,
-		ProductId = 0, -- Isi DevProduct ID R$99 dari Creator Hub saat publish (0 = gratis tes Studio!)
+		ProductId = 3756245806, -- Isi DevProduct ID R$99 dari Creator Hub saat publish (0 = gratis tes Studio!)
 		ModelName = "Egg_T3_Mythic",
 		CustomPool = {
 			{ PetId = "RajaGalaksi", Weight = 68.0, Evolve = 0 },
@@ -1664,7 +1664,7 @@ BounceConfig.EGG_TIERS = {
 		Name = "Telur Godly Aura",
 		Cost = 0,
 		RobuxPrice = 249,
-		ProductId = 0, -- Isi DevProduct ID R$249 dari Creator Hub saat publish (0 = gratis tes Studio!)
+		ProductId = 3756245850, -- Isi DevProduct ID R$249 dari Creator Hub saat publish (0 = gratis tes Studio!)
 		ModelName = "Egg_T3_Mythic",
 		CustomPool = {
 			{ PetId = "RajaGalaksi", Weight = 64.0, Evolve = 1 }, -- ✨ GOLDEN x7.5!
