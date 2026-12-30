@@ -350,6 +350,35 @@ local function ensureRemotes(): (
 		end
 	end
 
+	-- PARALLEL CLOUD PRELOAD: fire every InsertService:LoadAsset at once instead of one-by-one (cuts server start from minutes to seconds!)
+	local preloadedCloud: { [string]: Instance } = {}
+	do
+		local pending = 0
+		for preName in pairs(MeshManifest.MODELS) do
+			local preId = UploadedModels[preName]
+			if type(preId) == "number" and preId > 0 then
+				pending += 1
+				task.spawn(function()
+					for _ = 1, 3 do
+						local okPre, cont = pcall(function()
+							return InsertService:LoadAsset(preId)
+						end)
+						if okPre and cont then
+							preloadedCloud[preName] = cont
+							break
+						end
+						task.wait(1)
+					end
+					pending -= 1
+				end)
+			end
+		end
+		local preT0 = os.clock()
+		while pending > 0 and os.clock() - preT0 < 45 do
+			task.wait()
+		end
+	end
+
 	-- Auto-populate all 21 Blender 3D models via local rbxasset://models/boing/*.mesh (ZERO manual import!)
 	for modelName, submeshes in pairs(MeshManifest.MODELS) do
 		local targetFolder: Folder? = nil
@@ -362,12 +391,11 @@ local function ensureRemotes(): (
 		end
 
 		if targetFolder and not targetFolder:FindFirstChild(modelName) then
-			-- 1) If published to Roblox Cloud via tools/upload_assets_opencloud.py, load real cloud MeshPart Model!
+			-- 1) If published to Roblox Cloud via tools/upload_assets_opencloud.py, use the parallel-preloaded cloud MeshPart Model!
 			local cloudAssetId = UploadedModels[modelName]
 			if type(cloudAssetId) == "number" and cloudAssetId > 0 then
-				local okLoad, container = pcall(function()
-					return InsertService:LoadAsset(cloudAssetId)
-				end)
+				local container: Instance? = preloadedCloud[modelName]
+				local okLoad = container ~= nil
 				if okLoad and container then
 					local loadedModel: Instance? = container:FindFirstChildWhichIsA("Model") or container:FindFirstChildWhichIsA("BasePart")
 					if loadedModel then
