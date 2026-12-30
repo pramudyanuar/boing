@@ -121,29 +121,31 @@ function RetentionUI.Create(parentGui: ScreenGui, remotesFolder: Folder, cbs: Re
 	eventLbl.ZIndex = 25
 	eventLbl.Parent = eventPill
 
-	-- Global Flex Announcement Banner (slides down when ANYONE gets Legendary/Mythic/Rainbow!)
+	-- Global Flex Announcement Toast (compact sleek pill so it NEVER blocks gameplay or HUD!)
 	local flexBanner = Instance.new("Frame")
 	flexBanner.Name = "GlobalFlexBanner"
 	flexBanner.AnchorPoint = Vector2.new(0.5, 0)
-	flexBanner.Position = UDim2.new(0.5, 0, 0, -64)
-	flexBanner.Size = UDim2.fromOffset(620, 44)
+	flexBanner.Position = UDim2.new(0.5, 0, 0, -48)
+	flexBanner.Size = UDim2.fromOffset(450, 32)
 	flexBanner.BackgroundColor3 = Color3.fromRGB(28, 14, 58)
+	flexBanner.BackgroundTransparency = 0.08
 	flexBanner.Visible = false
 	flexBanner.ZIndex = 42
 	flexBanner.Parent = parentGui
-	addCorner(flexBanner, 22)
-	local flexStroke = addStroke(flexBanner, Color3.fromRGB(255, 86, 215), 3, 0)
+	addCorner(flexBanner, 16)
+	local flexStroke = addStroke(flexBanner, Color3.fromRGB(255, 86, 215), 2.4, 0)
 
 	local flexLbl = Instance.new("TextLabel")
 	flexLbl.BackgroundTransparency = 1
-	flexLbl.Position = UDim2.fromOffset(16, 0)
-	flexLbl.Size = UDim2.new(1, -32, 1, 0)
+	flexLbl.Position = UDim2.fromOffset(14, 0)
+	flexLbl.Size = UDim2.new(1, -28, 1, 0)
 	flexLbl.Font = Enum.Font.GothamBlack
 	flexLbl.Text = ""
 	flexLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 	flexLbl.TextStrokeColor3 = Color3.fromRGB(20, 12, 42)
-	flexLbl.TextStrokeTransparency = 0
-	flexLbl.TextScaled = true
+	flexLbl.TextStrokeTransparency = 0.1
+	flexLbl.TextSize = 13
+	flexLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	flexLbl.ZIndex = 43
 	flexLbl.Parent = flexBanner
 
@@ -153,15 +155,15 @@ function RetentionUI.Create(parentGui: ScreenGui, remotesFolder: Folder, cbs: Re
 		local mine = flexSerial
 		flexLbl.Text = text
 		flexStroke.Color = col
-		flexBanner.Position = UDim2.new(0.5, 0, 0, -64)
+		flexBanner.Position = UDim2.new(0.5, 0, 0, -48)
 		flexBanner.Visible = true
-		TweenService:Create(flexBanner, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-			Position = UDim2.new(0.5, 0, 0, 52),
+		TweenService:Create(flexBanner, TweenInfo.new(0.32, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+			Position = UDim2.new(0.5, 0, 0, 40),
 		}):Play()
-		task.delay(5.5, function()
+		task.delay(3.5, function()
 			if flexSerial == mine then
-				local tw = TweenService:Create(flexBanner, TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-					Position = UDim2.new(0.5, 0, 0, -64),
+				local tw = TweenService:Create(flexBanner, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					Position = UDim2.new(0.5, 0, 0, -48),
 				})
 				tw:Play()
 				tw.Completed:Connect(function()

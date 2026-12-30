@@ -4981,7 +4981,7 @@ function BounceUI.Create(): BounceUIHandle
 			"TitleHero", "SettingsDock", "MissionCard", "AltitudeCard", "XPBarContainer",
 			"ResourcePanel", "ActiveUpgradesBadges", "RocketFuelBar", "NextBedGoal",
 			"InstantStartPrompt", "ToggleBounceButton", "AdminToggleBtn", "AdminPanel", "LobbyQuickDock",
-			"ServerEventBanner", "TournamentBanner", "FriendBoostPill", "RetentionQuickBar",
+			"ServerEventBanner", "TournamentBanner", "GlobalFlexBanner", "FriendBoostPill", "RetentionQuickBar",
 			"EggHatchControlBar", "OnboardingTutorialCard",
 		}
 		local hudSet: { [string]: boolean } = {}
@@ -5004,6 +5004,7 @@ function BounceUI.Create(): BounceUIHandle
 
 		local PHONE_SCALE_MULT: { [string]: number } = {
 			TitleHero = 0.76,
+			GlobalFlexBanner = 0.85,
 			RetentionQuickBar = 0.96,
 			NextBedGoal = 0.92,
 			LobbyQuickDock = 0.92,
@@ -5095,9 +5096,9 @@ function BounceUI.Create(): BounceUIHandle
 				child.AnchorPoint = Vector2.new(0.5, 1)
 				child.Position = UDim2.new(0.5, 0, 1, -8)
 			elseif name == "AdminToggleBtn" then
-				-- Keep Admin Panel accessible for the owner on phones, cleanly below LUCK pill & above thumbstick!
+				-- Keep Admin Panel accessible for the owner on phones, cleanly spaced below LUCK pill & above thumbstick!
 				child.AnchorPoint = Vector2.new(0, 0)
-				child.Position = UDim2.fromOffset(8, 204)
+				child.Position = UDim2.fromOffset(8, 228)
 			elseif name == "AdminPanel" then
 				child.AnchorPoint = Vector2.new(0.5, 0.5)
 				child.Position = UDim2.fromScale(0.5, 0.5)

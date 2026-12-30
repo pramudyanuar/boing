@@ -82,19 +82,19 @@ function AudioManager.Create(): AudioManagerHandle
 		Space = bgmSpace,
 	}
 
-	-- Start Lobby music immediately (plus safe built-in SFX fallback if private cloud Audio hasn't been granted Experience Use permission yet!)
+	-- Start Lobby music immediately (plus verified modern Roblox built-in SFX fallback if private cloud Audio isn't authorized yet!)
 	bgmLobby:Play()
-	task.delay(4.0, function()
+	task.delay(3.5, function()
 		if coinSound.TimeLength <= 0 then
-			coinSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-			shopBuySound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+			coinSound.SoundId = "rbxasset://sounds/volume_slider.ogg"
+			shopBuySound.SoundId = "rbxasset://sounds/volume_slider.ogg"
 		end
 		if perfectSound.TimeLength <= 0 then
-			perfectSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
-			perfectSparkle.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+			perfectSound.SoundId = "rbxasset://sounds/volume_slider.ogg"
+			perfectSparkle.SoundId = "rbxasset://sounds/volume_slider.ogg"
 		end
 		if uiClickSound.TimeLength <= 0 then
-			uiClickSound.SoundId = "rbxasset://sounds/button.wav"
+			uiClickSound.SoundId = "rbxasset://sounds/action_footsteps_plastic.mp3"
 		end
 	end)
 
@@ -112,9 +112,9 @@ function AudioManager.Create(): AudioManagerHandle
 	local shopBuySound = makeSound("ShopBuySFX", BounceConfig.SOUNDS.CoinPickup, 0.55, sfxGroup)
 	local airStuntSound = makeSound("AirStuntSFX", BounceConfig.SOUNDS.Bounce, 0.58, sfxGroup)
 
-	-- Rocket Pillow continuous thrust loop
-	local rocketLoop = makeSound("RocketThrustLoop", BounceConfig.SOUNDS.Milestone, 0, sfxGroup, true)
-	rocketLoop.PlaybackSpeed = 1.65
+	-- Rocket Pillow continuous wind-whoosh thrust loop (smooth jet wind, NO explosion spam!)
+	local rocketLoop = makeSound("RocketThrustLoop", BounceConfig.SOUNDS.RocketWhoosh or "rbxasset://sounds/action_falling.ogg", 0, sfxGroup, true)
+	rocketLoop.PlaybackSpeed = 1.45
 
 	local function refreshGroupVolumes(): ()
 		local targetBgm = if not musicEnabled then 0 elseif isDucked then 0.42 else 1.0
@@ -250,25 +250,27 @@ function AudioManager.Create(): AudioManagerHandle
 	end
 
 	function handle:PlayMilestone()
-		milestoneSound.PlaybackSpeed = 1.15
-		milestoneSound:Play()
-		task.delay(0.08, function()
-			perfectSound.PlaybackSpeed = 1.26
-			perfectSound:Play()
-		end)
+		levelUpSound.PlaybackSpeed = 1.18
+		levelUpSound:Play()
+		for i, pitch in ipairs({ 1.0, 1.26, 1.50 }) do
+			task.delay((i - 1) * 0.08, function()
+				perfectSound.PlaybackSpeed = pitch
+				perfectSound:Play()
+			end)
+		end
 	end
 
-	-- Deep punchy bass-drop + sparkling chime for 18m Roof Shatter & Sky Boss Smash!
+	-- Crisp punchy pop + sparkling chime for 18m Roof Shatter & Sky Boss Smash (NO loud bomb explosion!)
 	function handle:PlayImpactDrop()
-		bounceSound.PlaybackSpeed = 0.52
+		bounceSound.PlaybackSpeed = 0.72
 		bounceSound:Play()
-		milestoneSound.PlaybackSpeed = 0.92
-		milestoneSound:Play()
+		shieldSound.PlaybackSpeed = 1.45
+		shieldSound:Play()
 		task.delay(0.06, function()
 			perfectSparkle.PlaybackSpeed = 1.45
 			perfectSparkle:Play()
 		end)
-		task.delay(0.14, function()
+		task.delay(0.13, function()
 			perfectSound.PlaybackSpeed = 1.68
 			perfectSound:Play()
 		end)
@@ -331,9 +333,7 @@ function AudioManager.Create(): AudioManagerHandle
 
 	function handle:PlayHatchReveal(rarity: string)
 		if rarity == "MYTHIC" or rarity == "LEGENDARY" then
-			milestoneSound.PlaybackSpeed = 1.15
-			milestoneSound:Play()
-			levelUpSound.PlaybackSpeed = 1.08
+			levelUpSound.PlaybackSpeed = 1.12
 			levelUpSound:Play()
 			for i, pitch in ipairs({ 1.0, 1.26, 1.50, 1.88 }) do
 				task.delay((i - 1) * 0.085, function()
