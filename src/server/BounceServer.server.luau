@@ -433,17 +433,17 @@ local function ensureRemotes(): (
 						end
 					end
 				end
-				-- Align upright PivotRoot:
-				-- Shops, Beds, Env, Eggs, Props natively face -Z (Front) after Blender bake_space_transform!
-				-- Wings sweep back along +Z when rotated 180° on Y (visually verified on Sayap Dewa!).
+				-- UNIVERSAL CLOUD FBX ALIGNMENT:
+				-- Blender's bake_space_transform(axis_forward="-Z") maps +Y -> +Z (180° opposite of our local .mesh -Z).
+				-- Setting PivotRoot = 180° on Y aligns EVERY Cloud Model (Shops, Bedroom, Beds, Wings, Eggs, Townhouses) 100% FORWARD!
 				local existingPivot = wrap:FindFirstChild("PivotRoot")
-				local needsYawFlip = (string.sub(modelName, 1, 5) == "Wing_" or modelName == "Sky_Bounce_Wings")
-				local pivotCF = if needsYawFlip then CFrame.Angles(0, math.pi, 0) else CFrame.new(0, 0, 0)
+				local pivotCF = CFrame.Angles(0, math.pi, 0)
 				if not existingPivot then
 					local pivotRoot = Instance.new("Part")
 					pivotRoot.Name = "PivotRoot"
 					pivotRoot.Size = Vector3.new(0.1, 0.1, 0.1)
 					pivotRoot.CFrame = pivotCF
+					pivotRoot.PivotOffset = CFrame.identity
 					pivotRoot.Transparency = 1
 					pivotRoot.Anchored = true
 					pivotRoot.CanCollide = false
