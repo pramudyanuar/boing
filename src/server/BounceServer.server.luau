@@ -379,8 +379,12 @@ local function ensureRemotes(): (
 							loadedModel.Parent = wrap
 						end
 						wrap.Name = modelName
+						local firstCloudPart: BasePart? = nil
 						for _, d in ipairs(wrap:GetDescendants()) do
 							if d:IsA("BasePart") then
+								if not firstCloudPart then
+									firstCloudPart = d
+								end
 								d.Anchored = true
 								d.CanCollide = false
 								if string.find(d.Name, "_GlassSole", 1, true) then
@@ -391,6 +395,9 @@ local function ensureRemotes(): (
 									d.Material = Enum.Material.Metal
 								end
 							end
+						end
+						if not wrap.PrimaryPart and firstCloudPart then
+							wrap.PrimaryPart = firstCloudPart
 						end
 						wrap.Parent = targetFolder
 						container:Destroy()
@@ -635,7 +642,7 @@ local function ensureBounceBed(): Model
 	local topDecal = Instance.new("Decal")
 	topDecal.Name = "MattressTopDecal"
 	topDecal.Face = Enum.NormalId.Top
-	topDecal.Texture = "rbxasset://textures/boing/mattress_kapuk.png"
+	topDecal.Texture = "rbxassetid://131687249965215"
 	topDecal.Parent = mattress
 
 	-- Sleek glowing neon accent rim around the mattress instead of a flat slab covering the texture
@@ -2563,7 +2570,7 @@ local function ensureBounceBed(): Model
 				})
 				local dec = Instance.new("Decal")
 				dec.Face = Enum.NormalId.Top
-				dec.Texture = "rbxasset://textures/boing/mattress_springbed.png"
+				dec.Texture = "rbxassetid://116443460439014"
 				dec.Parent = miniMat
 
 				local miniPillow = Instance.new("Part")

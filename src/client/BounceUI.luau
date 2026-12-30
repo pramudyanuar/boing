@@ -4967,6 +4967,92 @@ function BounceUI.Create(): BounceUIHandle
 	-- Initialize responsive UIScales once all panels are created
 	bindCameraViewport()
 
+	-- =========================================================================
+	-- 📱 MOBILE-FRIENDLY HUD: shrink always-on HUD widgets on phones/small screens,
+	--    and hide keyboard-only hints on touch devices. (Isolated closure!)
+	-- =========================================================================
+	;(function()
+		local HUD_NAMES: { string } = {
+			"TitleHero", "SettingsDock", "MissionCard", "AltitudeCard", "XPBarContainer",
+			"ResourcePanel", "ActiveUpgradesBadges", "RocketFuelBar", "NextBedGoal",
+			"InstantStartPrompt", "ToggleBounceButton", "AdminToggleBtn", "LobbyQuickDock",
+			"ServerEventBanner", "TournamentBanner", "FriendBoostPill", "RetentionQuickBar",
+			"EggHatchControlBar", "OnboardingTutorialCard",
+		}
+		local hudSet: { [string]: boolean } = {}
+		for _, n in ipairs(HUD_NAMES) do
+			hudSet[n] = true
+		end
+
+		local isPhone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		local hudScales: { UIScale } = {}
+
+		local function computeHudScale(): number
+			local cam = Workspace.CurrentCamera
+			local h = if cam then cam.ViewportSize.Y else 720
+			if isPhone then
+				return math.clamp(h / 900, 0.46, 0.78)
+			end
+			return math.clamp(h / 720, 0.72, 1)
+		end
+
+		local function refreshHudScales(): ()
+			local s = computeHudScale()
+			for _, sc in ipairs(hudScales) do
+				sc.Scale = s
+			end
+		end
+
+		local function tryAttach(child: Instance): ()
+			if not child:IsA("GuiObject") or not hudSet[child.Name] then
+				return
+			end
+			if child:FindFirstChild("MobileHudScale") or child:FindFirstChildOfClass("UIScale") then
+				return
+			end
+			local sc = Instance.new("UIScale")
+			sc.Name = "MobileHudScale"
+			sc.Scale = computeHudScale()
+			sc.Parent = child
+			table.insert(hudScales, sc)
+			if isPhone and child.Name == "InstantStartPrompt" then
+				child:GetPropertyChangedSignal("Visible"):Connect(function()
+					if child.Visible then
+						child.Visible = false
+					end
+				end)
+				child.Visible = false
+			end
+		end
+
+		for _, child in ipairs(screenGui:GetChildren()) do
+			tryAttach(child)
+		end
+		screenGui.ChildAdded:Connect(tryAttach)
+
+		if isPhone then
+			local hint = screenGui:FindFirstChild("ControlsHint")
+			for _, child in ipairs(screenGui:GetChildren()) do
+				if child:IsA("TextLabel") and string.find(child.Text, "Controls:", 1, true) then
+					hint = child
+				end
+			end
+			if hint and hint:IsA("GuiObject") then
+				hint.Visible = false
+			end
+		end
+
+		local function bindViewport(): ()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				cam:GetPropertyChangedSignal("ViewportSize"):Connect(refreshHudScales)
+				refreshHudScales()
+			end
+		end
+		Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindViewport)
+		bindViewport()
+	end)()
+
 	btnPets.Activated:Connect(function()
 		openExtras("Pets")
 	end)
