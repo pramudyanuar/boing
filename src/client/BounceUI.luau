@@ -5058,9 +5058,9 @@ function BounceUI.Create(): BounceUIHandle
 				child.AnchorPoint = Vector2.new(0.5, 0)
 				child.Position = UDim2.new(0.36, 0, 0, 4)
 			elseif name == "ServerEventBanner" then
-				child.Position = UDim2.new(0.5, 0, 0, 62)
+				child.Position = UDim2.new(0.5, 0, 0, 74)
 			elseif name == "TournamentBanner" then
-				child.Position = UDim2.new(0.5, 0, 0, 86)
+				child.Position = UDim2.new(0.5, 0, 0, 98)
 			elseif name == "RetentionQuickBar" then
 				child.AnchorPoint = Vector2.new(1, 0)
 				child.Position = UDim2.new(1, -6, 0, 6)

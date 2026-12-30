@@ -1565,25 +1565,31 @@ local function ensureBounceBed(): Model
 			prompt.Parent = pad
 
 			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.fromOffset(290, 56)
+			bb.Size = UDim2.new(11.5, 0, 2.3, 0)
 			bb.StudsOffset = Vector3.new(0, 21.8, 0)
-			bb.MaxDistance = 180
-			bb.AlwaysOnTop = true
+			bb.MaxDistance = 44
+			bb.AlwaysOnTop = false
 			bb.LightInfluence = 0
 			bb.Parent = pad
 			local lbl = Instance.new("TextLabel")
 			lbl.Size = UDim2.fromScale(1, 1)
 			lbl.BackgroundColor3 = Color3.fromRGB(24, 20, 48)
-			lbl.BackgroundTransparency = 0.05
+			lbl.BackgroundTransparency = 0.08
 			lbl.Font = Enum.Font.GothamBlack
 			lbl.Text = title
 			lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-			lbl.TextSize = 21
+			lbl.TextScaled = true
 			lbl.TextStrokeColor3 = Color3.fromRGB(10, 8, 22)
 			lbl.TextStrokeTransparency = 0.1
 			lbl.Parent = bb
+			local padL = Instance.new("UIPadding")
+			padL.PaddingLeft = UDim.new(0.06, 0)
+			padL.PaddingRight = UDim.new(0.06, 0)
+			padL.PaddingTop = UDim.new(0.14, 0)
+			padL.PaddingBottom = UDim.new(0.14, 0)
+			padL.Parent = lbl
 			local cr = Instance.new("UICorner")
-			cr.CornerRadius = UDim.new(0, 15)
+			cr.CornerRadius = UDim.new(0.28, 0)
 			cr.Parent = lbl
 			local st = Instance.new("UIStroke")
 			st.Color = color
@@ -2535,9 +2541,10 @@ local function ensureBounceBed(): Model
 			if npcHead then
 				-- Close-range greeting bubble (MaxDistance = 24 so it NEVER clutters the plaza from afar!)
 				local npcBB = Instance.new("BillboardGui")
-				npcBB.Size = UDim2.fromOffset(220, 34)
+				npcBB.Size = UDim2.new(6.8, 0, 1.15, 0)
 				npcBB.StudsOffset = Vector3.new(0, 2.1, 0)
-				npcBB.MaxDistance = 24
+				npcBB.MaxDistance = 20
+				npcBB.AlwaysOnTop = false
 				npcBB.LightInfluence = 0
 				npcBB.Parent = npcHead
 				local npcLbl = Instance.new("TextLabel")
@@ -2547,10 +2554,10 @@ local function ensureBounceBed(): Model
 				npcLbl.Font = Enum.Font.GothamBold
 				npcLbl.Text = theme.Greeting
 				npcLbl.TextColor3 = Color3.fromRGB(30, 27, 58)
-				npcLbl.TextSize = 12
+				npcLbl.TextScaled = true
 				npcLbl.Parent = npcBB
 				local npcCr = Instance.new("UICorner")
-				npcCr.CornerRadius = UDim.new(0, 10)
+				npcCr.CornerRadius = UDim.new(0.28, 0)
 				npcCr.Parent = npcLbl
 				local npcSt = Instance.new("UIStroke")
 				npcSt.Color = Color3.fromRGB(30, 27, 58)
@@ -2571,25 +2578,31 @@ local function ensureBounceBed(): Model
 			signPart.Transparency = 1
 
 			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.fromOffset(250, 54)
-			bb.MaxDistance = 160
-			bb.AlwaysOnTop = true
+			bb.Size = UDim2.new(9.2, 0, 2.0, 0)
+			bb.MaxDistance = 36
+			bb.AlwaysOnTop = false
 			bb.LightInfluence = 0
 			bb.Parent = signPart
 
 			local lbl = Instance.new("TextLabel")
 			lbl.Size = UDim2.fromScale(1, 1)
 			lbl.BackgroundColor3 = Color3.fromRGB(24, 20, 48)
-			lbl.BackgroundTransparency = 0.06
+			lbl.BackgroundTransparency = 0.08
 			lbl.Font = Enum.Font.GothamBlack
 			lbl.Text = cfg.Title
 			lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
-			lbl.TextSize = 20
+			lbl.TextScaled = true
 			lbl.TextStrokeColor3 = Color3.fromRGB(10, 8, 22)
 			lbl.TextStrokeTransparency = 0.1
 			lbl.Parent = bb
+			local sPad = Instance.new("UIPadding")
+			sPad.PaddingLeft = UDim.new(0.08, 0)
+			sPad.PaddingRight = UDim.new(0.08, 0)
+			sPad.PaddingTop = UDim.new(0.14, 0)
+			sPad.PaddingBottom = UDim.new(0.14, 0)
+			sPad.Parent = lbl
 			local cr = Instance.new("UICorner")
-			cr.CornerRadius = UDim.new(0, 14)
+			cr.CornerRadius = UDim.new(0.28, 0)
 			cr.Parent = lbl
 			local sStroke = Instance.new("UIStroke")
 			sStroke.Color = cfg.Accent
@@ -3047,9 +3060,9 @@ local function ensureBounceBed(): Model
 
 			local eBB = Instance.new("BillboardGui")
 			eBB.Name = "EggPrizeDisplay_" .. eggDef.Id
-			eBB.Size = UDim2.new(7.2, 0, boardHeightStuds, 0)
+			eBB.Size = UDim2.new(7.0, 0, boardHeightStuds, 0)
 			eBB.StudsOffset = Vector3.new(0, 5.4, 0)
-			eBB.MaxDistance = 44
+			eBB.MaxDistance = 30
 			eBB.AlwaysOnTop = false
 			eBB.LightInfluence = 0
 			eBB.Parent = eggPart
@@ -3371,9 +3384,10 @@ local function ensureBounceBed(): Model
 		wheelPrompt.Parent = wheelRotor
 
 		local wBB = Instance.new("BillboardGui")
-		wBB.Size = UDim2.new(8.6, 0, 2.4, 0)
+		wBB.Size = UDim2.new(7.8, 0, 2.1, 0)
 		wBB.StudsOffset = Vector3.new(0, 6.2, 0)
-		wBB.MaxDistance = 58
+		wBB.MaxDistance = 34
+		wBB.AlwaysOnTop = false
 		wBB.LightInfluence = 0
 		wBB.Parent = wheelRotor
 		local wLbl = Instance.new("TextLabel")
@@ -3604,9 +3618,9 @@ local function ensureBounceBed(): Model
 
 			-- Crisp Floating Name + Height Badge above each Statue!
 			local sBB = Instance.new("BillboardGui")
-			sBB.Size = UDim2.fromOffset(186, 52)
+			sBB.Size = UDim2.new(6.2, 0, 1.85, 0)
 			sBB.StudsOffset = Vector3.new(0, 4.3 * pcfg.Scale, 0)
-			sBB.MaxDistance = 95
+			sBB.MaxDistance = 34
 			sBB.AlwaysOnTop = false
 			sBB.LightInfluence = 0
 			sBB.Parent = spkAnchor
@@ -3617,7 +3631,7 @@ local function ensureBounceBed(): Model
 			sBg.BackgroundTransparency = 0.08
 			sBg.Parent = sBB
 			local sc1 = Instance.new("UICorner")
-			sc1.CornerRadius = UDim.new(0, 12)
+			sc1.CornerRadius = UDim.new(0.24, 0)
 			sc1.Parent = sBg
 			local ss1 = Instance.new("UIStroke")
 			ss1.Color = pcfg.Accent
@@ -3627,23 +3641,22 @@ local function ensureBounceBed(): Model
 
 			local sName = Instance.new("TextLabel")
 			sName.BackgroundTransparency = 1
-			sName.Position = UDim2.fromOffset(6, 4)
-			sName.Size = UDim2.new(1, -12, 0, 22)
+			sName.Position = UDim2.fromScale(0.06, 0.08)
+			sName.Size = UDim2.fromScale(0.88, 0.44)
 			sName.Font = Enum.Font.GothamBlack
 			sName.Text = pcfg.Medal .. " KOSONG"
 			sName.TextColor3 = Color3.fromRGB(255, 255, 255)
-			sName.TextSize = 14
-			sName.TextTruncate = Enum.TextTruncate.AtEnd
+			sName.TextScaled = true
 			sName.Parent = sBg
 
 			local sStat = Instance.new("TextLabel")
 			sStat.BackgroundTransparency = 1
-			sStat.Position = UDim2.fromOffset(6, 26)
-			sStat.Size = UDim2.new(1, -12, 0, 20)
+			sStat.Position = UDim2.fromScale(0.06, 0.54)
+			sStat.Size = UDim2.fromScale(0.88, 0.38)
 			sStat.Font = Enum.Font.GothamBlack
 			sStat.Text = "Ayo Rebut Posisi!"
 			sStat.TextColor3 = pcfg.Accent
-			sStat.TextSize = 12
+			sStat.TextScaled = true
 			sStat.Parent = sBg
 
 			podiumSlots[pcfg.Rank] = {
@@ -4404,22 +4417,23 @@ local function ensureBounceBed(): Model
 			flag.CastShadow = false
 		end
 		local gateBB = Instance.new("BillboardGui")
-		gateBB.Size = UDim2.fromOffset(350, 56)
+		gateBB.Size = UDim2.new(14.5, 0, 2.3, 0)
 		gateBB.StudsOffset = Vector3.new(0, 2.7, 0)
-		gateBB.MaxDistance = 240
+		gateBB.MaxDistance = 46
+		gateBB.AlwaysOnTop = false
 		gateBB.LightInfluence = 0
 		gateBB.Parent = gateBeam
 		local gateLbl = Instance.new("TextLabel")
 		gateLbl.Size = UDim2.fromScale(1, 1)
 		gateLbl.BackgroundColor3 = Color3.fromRGB(22, 26, 48)
-		gateLbl.BackgroundTransparency = 0.06
+		gateLbl.BackgroundTransparency = 0.08
 		gateLbl.Font = Enum.Font.GothamBlack
 		gateLbl.Text = "🏋️ BOING! GYM STADIUM — AFK SKILL →"
 		gateLbl.TextColor3 = Color3.fromRGB(100, 255, 155)
-		gateLbl.TextSize = 15
+		gateLbl.TextScaled = true
 		gateLbl.Parent = gateBB
 		local glc = Instance.new("UICorner")
-		glc.CornerRadius = UDim.new(0, 12)
+		glc.CornerRadius = UDim.new(0.28, 0)
 		glc.Parent = gateLbl
 		local gls = Instance.new("UIStroke")
 		gls.Color = Color3.fromRGB(56, 217, 108)
@@ -4689,9 +4703,10 @@ local function ensureBounceBed(): Model
 		end
 		if coachHead then
 			local cBB = Instance.new("BillboardGui")
-			cBB.Size = UDim2.fromOffset(250, 56)
+			cBB.Size = UDim2.new(7.4, 0, 1.75, 0)
 			cBB.StudsOffset = Vector3.new(0, 2.3, 0)
-			cBB.MaxDistance = 85
+			cBB.MaxDistance = 28
+			cBB.AlwaysOnTop = false
 			cBB.LightInfluence = 0
 			cBB.Parent = coachHead
 			local cLbl = Instance.new("TextLabel")
@@ -4700,10 +4715,10 @@ local function ensureBounceBed(): Model
 			cLbl.Font = Enum.Font.GothamBold
 			cLbl.Text = "🏋️ COACH BOING:\nLompat terus = STREAK s/d x2.0 SKILL!"
 			cLbl.TextColor3 = Color3.fromRGB(30, 27, 58)
-			cLbl.TextSize = 12
+			cLbl.TextScaled = true
 			cLbl.Parent = cBB
 			local cc = Instance.new("UICorner")
-			cc.CornerRadius = UDim.new(0, 10)
+			cc.CornerRadius = UDim.new(0.24, 0)
 			cc.Parent = cLbl
 			local cs = Instance.new("UIStroke")
 			cs.Color = Color3.fromRGB(30, 27, 58)
@@ -5039,21 +5054,22 @@ local function ensureBounceBed(): Model
 		})
 		afkBannerPart.Transparency = 1
 		local afkZoneBB = Instance.new("BillboardGui")
-		afkZoneBB.Size = UDim2.fromOffset(470, 62)
-		afkZoneBB.MaxDistance = 240
+		afkZoneBB.Size = UDim2.new(18.0, 0, 2.4, 0)
+		afkZoneBB.MaxDistance = 44
+		afkZoneBB.AlwaysOnTop = false
 		afkZoneBB.LightInfluence = 0
 		afkZoneBB.Parent = afkBannerPart
 		local afkZoneLbl = Instance.new("TextLabel")
 		afkZoneLbl.Size = UDim2.fromScale(1, 1)
 		afkZoneLbl.BackgroundColor3 = Color3.fromRGB(22, 26, 48)
-		afkZoneLbl.BackgroundTransparency = 0.06
+		afkZoneLbl.BackgroundTransparency = 0.08
 		afkZoneLbl.Font = Enum.Font.GothamBlack
 		afkZoneLbl.Text = "🏋️ 6 ALAT LATIHAN AFK • TALI • TRAMPOLIN • BARBEL • TREADMILL • TINJU • MEDITASI!"
 		afkZoneLbl.TextColor3 = Color3.fromRGB(255, 224, 95)
-		afkZoneLbl.TextSize = 15
+		afkZoneLbl.TextScaled = true
 		afkZoneLbl.Parent = afkZoneBB
 		local azc = Instance.new("UICorner")
-		azc.CornerRadius = UDim.new(0, 14)
+		azc.CornerRadius = UDim.new(0.28, 0)
 		azc.Parent = afkZoneLbl
 		local azs = Instance.new("UIStroke")
 		azs.Color = Color3.fromRGB(255, 184, 48)
@@ -5940,9 +5956,9 @@ local function refreshOverheadTitle(player: Player, profile: PlayerSaveData): ()
 	if not bb or not bb:IsA("BillboardGui") then
 		local newBB = Instance.new("BillboardGui")
 		newBB.Name = "OverheadRankTag"
-		newBB.Size = UDim2.new(6.8, 0, 2.0, 0)
-		newBB.StudsOffset = Vector3.new(0, 2.55, 0)
-		newBB.MaxDistance = 58
+		newBB.Size = UDim2.new(5.2, 0, 1.45, 0)
+		newBB.StudsOffset = Vector3.new(0, 2.35, 0)
+		newBB.MaxDistance = 36
 		newBB.AlwaysOnTop = false
 		newBB.LightInfluence = 0
 		newBB.Parent = head
@@ -8525,9 +8541,10 @@ do
 		pr.Parent = anchorPart
 
 		local mBB = Instance.new("BillboardGui")
-		mBB.Size = UDim2.new(7.4, 0, 2.2, 0)
+		mBB.Size = UDim2.new(7.0, 0, 2.0, 0)
 		mBB.StudsOffset = Vector3.new(0, 3.3, 0)
-		mBB.MaxDistance = 68
+		mBB.MaxDistance = 34
+		mBB.AlwaysOnTop = false
 		mBB.LightInfluence = 0
 		mBB.Parent = headPart
 		local mLbl = Instance.new("TextLabel")
