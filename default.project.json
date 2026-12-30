@@ -26,6 +26,12 @@
         "$path": "src/shared/UpgradeCards.luau"
       }
     },
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "LoadingScreen": {
+        "$path": "src/client/LoadingScreen.client.luau"
+      }
+    },
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "BounceServer": {

@@ -8573,3 +8573,6 @@ do
 		end
 	end)
 end
+
+-- Tell clients the whole world (lobby, shops, arenas, remotes) is built so the loading screen can close.
+Workspace:SetAttribute("BoingMapReady", true)
