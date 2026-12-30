@@ -630,7 +630,8 @@ function CompanionProps.Create(): CompanionPropsHandle
 					-- Each single-part shoe mesh is centered around (0,0,0), so placing its center at soleOffsetY + scaledSize.Y * 0.5
 					-- guarantees the shoe sole rests DEAD-FLUSH on the ground / bottom of the foot (ZERO floating!)
 					local relY = soleOffsetY + scaledSize.Y * 0.5
-					clonedPart.CFrame = foot.CFrame * CFrame.new(0, relY, -0.14)
+					local yawFlip = if srcPart:IsA("MeshPart") then CFrame.Angles(0, math.pi, 0) else CFrame.identity
+					clonedPart.CFrame = foot.CFrame * CFrame.new(0, relY, -0.14) * yawFlip
 					clonedPart.Parent = sm
 
 					local weld = Instance.new("WeldConstraint")
@@ -782,21 +783,31 @@ function CompanionProps.Create(): CompanionPropsHandle
 		local evScale = if evLvl >= 2 then 1.18 elseif evLvl == 1 then 1.09 else 1.0
 
 		local pm: Model
-		local body: Part
+		local body: BasePart
 
 		-- Prefer sculpted Blender 3D Kawaii Chibi Pet mesh from ReplicatedStorage/PropModels!
 		local propModels = ReplicatedStorage:FindFirstChild("PropModels")
 		local petTpl = if propModels then propModels:FindFirstChild("Pet_" .. def.Id) else nil
-		local tplPart = if petTpl and petTpl:IsA("Model") then petTpl:FindFirstChildWhichIsA("Part", true) else nil
+		local hasVisualPart = false
+		if petTpl and petTpl:IsA("Model") then
+			for _, d in ipairs(petTpl:GetDescendants()) do
+				if d:IsA("BasePart") and d.Name ~= "PivotRoot" then
+					hasVisualPart = true
+					break
+				end
+			end
+		end
 
-		if petTpl and petTpl:IsA("Model") and tplPart then
+		if petTpl and petTpl:IsA("Model") and hasVisualPart then
 			pm = petTpl:Clone()
 			pm.Name = "Pet_" .. tostring(slotIdx) .. "_" .. def.Id
-			local firstPart: Part? = nil
+			local firstPart: BasePart? = nil
 			local meshScale = 0.88 * evScale
 
 			for _, d in ipairs(pm:GetDescendants()) do
-				if d:IsA("Part") then
+				if d.Name == "PivotRoot" then
+					d:Destroy()
+				elseif d:IsA("BasePart") then
 					d.Anchored = true
 					d.CanCollide = false
 					d.CanTouch = false
@@ -829,13 +840,13 @@ function CompanionProps.Create(): CompanionPropsHandle
 						end
 					end
 
-					if d.Name ~= "PivotRoot" and not firstPart then
+					if not firstPart then
 						firstPart = d
 					end
 				end
 			end
 
-			body = firstPart :: Part
+			body = firstPart :: BasePart
 			pm.PrimaryPart = body
 			pm.Parent = folder
 		else
@@ -1101,8 +1112,9 @@ function CompanionProps.Create(): CompanionPropsHandle
 				end
 			end
 
+			local petYawFlip = if sp.Root:IsA("MeshPart") then math.pi else 0
 			sp.Root.CFrame = CFrame.lookAt(sp.CurrentPos, sp.CurrentPos + flatLook)
-				* CFrame.Angles(math.sin(ph * 0.8) * 0.08, 0, math.cos(ph) * 0.06)
+				* CFrame.Angles(math.sin(ph * 0.8) * 0.08, petYawFlip, math.cos(ph) * 0.06)
 		end
 	end
 

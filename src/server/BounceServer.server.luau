@@ -433,14 +433,15 @@ local function ensureRemotes(): (
 						end
 					end
 				end
-				-- CRITICAL: NEVER set PrimaryPart to an FBX MeshPart (whose local CFrame may carry a -90° axis rotation,
-				-- which would tip the entire model sideways on :PivotTo!). Use an upright identity PivotRoot instead!
+				-- CRITICAL: Blender FBX (axis_forward=-Z) faces +Z vs our local .mesh (-Z), so align PivotRoot 180° on Y!
+				-- Every :PivotTo() across Shops, Beds, Wings, Eggs, Trees, Portals & SkyWorld now faces 100% FORWARD!
 				local existingPivot = wrap:FindFirstChild("PivotRoot")
+				local pivotCF = CFrame.Angles(0, math.pi, 0)
 				if not existingPivot then
 					local pivotRoot = Instance.new("Part")
 					pivotRoot.Name = "PivotRoot"
 					pivotRoot.Size = Vector3.new(0.1, 0.1, 0.1)
-					pivotRoot.CFrame = CFrame.new(0, 0, 0)
+					pivotRoot.CFrame = pivotCF
 					pivotRoot.Transparency = 1
 					pivotRoot.Anchored = true
 					pivotRoot.CanCollide = false
@@ -450,9 +451,10 @@ local function ensureRemotes(): (
 					pivotRoot.Parent = wrap
 					wrap.PrimaryPart = pivotRoot
 				elseif existingPivot:IsA("BasePart") then
+					existingPivot.CFrame = pivotCF
 					wrap.PrimaryPart = existingPivot
 				end
-				wrap.WorldPivot = CFrame.new(0, 0, 0)
+				wrap.WorldPivot = pivotCF
 				wrap.Parent = targetFolder
 				container:Destroy()
 				return
