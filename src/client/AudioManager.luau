@@ -82,8 +82,21 @@ function AudioManager.Create(): AudioManagerHandle
 		Space = bgmSpace,
 	}
 
-	-- Start Lobby music immediately
+	-- Start Lobby music immediately (plus safe built-in SFX fallback if private cloud Audio hasn't been granted Experience Use permission yet!)
 	bgmLobby:Play()
+	task.delay(4.0, function()
+		if coinSound.TimeLength <= 0 then
+			coinSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+			shopBuySound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+		end
+		if perfectSound.TimeLength <= 0 then
+			perfectSound.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+			perfectSparkle.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+		end
+		if uiClickSound.TimeLength <= 0 then
+			uiClickSound.SoundId = "rbxasset://sounds/button.wav"
+		end
+	end)
 
 	-- Core Crisp SFX instances
 	local bounceSound = makeSound("BounceJumpSFX", BounceConfig.SOUNDS.Bounce, 0.58, sfxGroup)

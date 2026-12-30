@@ -405,14 +405,17 @@ local function ensureRemotes(): (
 					loadedModel.Parent = wrap
 				end
 				wrap.Name = modelName
-				local firstCloudPart: BasePart? = nil
 				for _, d in ipairs(wrap:GetDescendants()) do
 					if d:IsA("BasePart") then
-						if not firstCloudPart then
-							firstCloudPart = d
-						end
 						d.Anchored = true
 						d.CanCollide = false
+						if d:IsA("MeshPart") then
+							-- Force full-color hand-painted palette texture on every Cloud MeshPart!
+							if MeshManifest.PALETTE_TEXTURE and MeshManifest.PALETTE_TEXTURE ~= "" then
+								d.TextureID = MeshManifest.PALETTE_TEXTURE
+							end
+							d.Color = Color3.fromRGB(255, 255, 255)
+						end
 						if string.find(d.Name, "_GlassSole", 1, true) then
 							d.Material = Enum.Material.Glass
 							d.Transparency = 0.52
@@ -422,9 +425,26 @@ local function ensureRemotes(): (
 						end
 					end
 				end
-				if not wrap.PrimaryPart and firstCloudPart then
-					wrap.PrimaryPart = firstCloudPart
+				-- CRITICAL: NEVER set PrimaryPart to an FBX MeshPart (whose local CFrame may carry a -90° axis rotation,
+				-- which would tip the entire model sideways on :PivotTo!). Use an upright identity PivotRoot instead!
+				local existingPivot = wrap:FindFirstChild("PivotRoot")
+				if not existingPivot then
+					local pivotRoot = Instance.new("Part")
+					pivotRoot.Name = "PivotRoot"
+					pivotRoot.Size = Vector3.new(0.1, 0.1, 0.1)
+					pivotRoot.CFrame = CFrame.new(0, 0, 0)
+					pivotRoot.Transparency = 1
+					pivotRoot.Anchored = true
+					pivotRoot.CanCollide = false
+					pivotRoot.CanTouch = false
+					pivotRoot.CanQuery = false
+					pivotRoot.CastShadow = false
+					pivotRoot.Parent = wrap
+					wrap.PrimaryPart = pivotRoot
+				elseif existingPivot:IsA("BasePart") then
+					wrap.PrimaryPart = existingPivot
 				end
+				wrap.WorldPivot = CFrame.new(0, 0, 0)
 				wrap.Parent = targetFolder
 				container:Destroy()
 				return
