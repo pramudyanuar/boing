@@ -4240,12 +4240,16 @@ function BounceUI.Create(): BounceUIHandle
 							local sm = d:FindFirstChildOfClass("SpecialMesh")
 							if sm then
 								sm.VertexColor = Vector3.new(1.55, 1.24, 0.42)
+							elseif d:IsA("MeshPart") then
+								d.Color = Color3.fromRGB(255, 212, 85)
 							end
 							d.Material = Enum.Material.SmoothPlastic
 						elseif evolveLvl >= 2 then
 							local sm = d:FindFirstChildOfClass("SpecialMesh")
 							if sm then
 								sm.VertexColor = Vector3.new(1.45, 0.65, 1.55)
+							elseif d:IsA("MeshPart") then
+								d.Color = Color3.fromRGB(245, 140, 255)
 							end
 							d.Material = Enum.Material.SmoothPlastic
 						end
@@ -5573,6 +5577,8 @@ function BounceUI.Create(): BounceUIHandle
 					local sm = p:FindFirstChildOfClass("SpecialMesh")
 					if sm then
 						sm.VertexColor = Vector3.new(1.55, 0.62, 1.38)
+					elseif p:IsA("MeshPart") then
+						p.Color = Color3.fromRGB(255, 145, 245)
 					end
 					p.Material = Enum.Material.SmoothPlastic
 				end
@@ -5581,6 +5587,8 @@ function BounceUI.Create(): BounceUIHandle
 					local sm = p:FindFirstChildOfClass("SpecialMesh")
 					if sm then
 						sm.VertexColor = Vector3.new(0.45, 1.32, 1.68)
+					elseif p:IsA("MeshPart") then
+						p.Color = Color3.fromRGB(130, 228, 255)
 					end
 					p.Material = Enum.Material.SmoothPlastic
 				end
@@ -5854,6 +5862,8 @@ function BounceUI.Create(): BounceUIHandle
 						local sm = p:FindFirstChildOfClass("SpecialMesh")
 						if sm then
 							sm.VertexColor = Vector3.new(1.55, 1.24, 0.42)
+						elseif p:IsA("MeshPart") then
+							p.Color = Color3.fromRGB(255, 212, 85)
 						end
 						p.Material = Enum.Material.SmoothPlastic
 					end
@@ -5862,6 +5872,8 @@ function BounceUI.Create(): BounceUIHandle
 						local sm = p:FindFirstChildOfClass("SpecialMesh")
 						if sm then
 							sm.VertexColor = Vector3.new(1.45, 0.65, 1.55)
+						elseif p:IsA("MeshPart") then
+							p.Color = Color3.fromRGB(245, 140, 255)
 						end
 						p.Material = Enum.Material.SmoothPlastic
 					end

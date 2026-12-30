@@ -410,11 +410,19 @@ local function ensureRemotes(): (
 						d.Anchored = true
 						d.CanCollide = false
 						if d:IsA("MeshPart") then
-							-- Force full-color hand-painted palette texture on every Cloud MeshPart!
+							-- CRITICAL: Destroy any auto-imported FBX SurfaceAppearance!
+							-- In Roblox, a SurfaceAppearance child overrides & hides MeshPart.TextureID!
+							for _, sub in ipairs(d:GetChildren()) do
+								if sub:IsA("SurfaceAppearance") or sub:IsA("Texture") or sub:IsA("Decal") then
+									sub:Destroy()
+								end
+							end
+							-- Force Approved full-color hand-painted palette texture on EVERY Cloud MeshPart!
 							if MeshManifest.PALETTE_TEXTURE and MeshManifest.PALETTE_TEXTURE ~= "" then
 								d.TextureID = MeshManifest.PALETTE_TEXTURE
 							end
 							d.Color = Color3.fromRGB(255, 255, 255)
+							d.Material = Enum.Material.SmoothPlastic
 						end
 						if string.find(d.Name, "_GlassSole", 1, true) then
 							d.Material = Enum.Material.Glass
@@ -2671,7 +2679,9 @@ local function ensureBounceBed(): Model
 				end
 				cl:PivotTo(anchor.CFrame * CFrame.new(0, yOff, 0))
 				for _, d in ipairs(cl:GetChildren()) do
-					d.Parent = dispModel
+					if d.Name ~= "PivotRoot" then
+						d.Parent = dispModel
+					end
 				end
 				cl:Destroy()
 				return true
@@ -3018,16 +3028,20 @@ local function ensureBounceBed(): Model
 						d.Anchored = true
 						d.CanCollide = false
 						if isGodly then
-							-- Keep sculpted Egg texture intact! Tint via VertexColor so crown, gems & patterns shine!
+							-- Keep sculpted Egg texture intact! Tint via VertexColor (SpecialMesh) or Color (MeshPart)!
 							local sm = d:FindFirstChildOfClass("SpecialMesh")
 							if sm then
 								sm.VertexColor = Vector3.new(1.55, 0.62, 1.38)
+							elseif d:IsA("MeshPart") then
+								d.Color = Color3.fromRGB(255, 145, 245)
 							end
 							d.Material = Enum.Material.SmoothPlastic
 						elseif isVip then
 							local sm = d:FindFirstChildOfClass("SpecialMesh")
 							if sm then
 								sm.VertexColor = Vector3.new(0.45, 1.32, 1.68)
+							elseif d:IsA("MeshPart") then
+								d.Color = Color3.fromRGB(130, 228, 255)
 							end
 							d.Material = Enum.Material.SmoothPlastic
 						end

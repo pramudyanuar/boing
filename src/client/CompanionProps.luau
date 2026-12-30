@@ -430,7 +430,7 @@ function CompanionProps.Create(): CompanionPropsHandle
 			local isSparkleWing = (wingId == "SayapMalaikat" or wingId == "SayapJet" or wingId == "SayapNaga" or wingId == "SayapGalaksi" or wingId == "SayapDewa")
 
 			for _, d in ipairs(cl:GetDescendants()) do
-				if d:IsA("BasePart") then
+				if d:IsA("BasePart") and d.Name ~= "PivotRoot" then
 					d.Parent = wm
 					if d.Name == "Wing_Left" or d.Name == "Wing_Right" then
 						-- Twinkling star-dust sparkles drifting gently off the sculpted feathers!
@@ -589,7 +589,7 @@ function CompanionProps.Create(): CompanionPropsHandle
 				local tplParts: { BasePart } = {}
 				local maxSrcX = 2.4
 				for _, d in ipairs(chosenTpl:GetDescendants()) do
-					if d:IsA("BasePart") then
+					if d:IsA("BasePart") and d.Name ~= "PivotRoot" then
 						table.insert(tplParts, d)
 						if d.Size.X > maxSrcX then
 							maxSrcX = d.Size.X
@@ -809,20 +809,27 @@ function CompanionProps.Create(): CompanionPropsHandle
 					if sm then
 						sm.Scale = sm.Scale * meshScale
 						if evLvl == 1 then
-							-- ✨ GOLDEN EVOLVE: keep sculpted eyes & details via VertexColor gold tint!
 							sm.VertexColor = Vector3.new(1.55, 1.24, 0.42)
 							d.Material = Enum.Material.SmoothPlastic
 						elseif evLvl >= 2 then
-							-- 🌈 RAINBOW EVOLVE: keep sculpted eyes & details while cycling VertexColor!
 							sm.VertexColor = Vector3.new(1.45, 0.65, 1.55)
 							d.Material = Enum.Material.SmoothPlastic
 						else
 							d.Color = Color3.fromRGB(255, 255, 255)
 							d.Material = Enum.Material.SmoothPlastic
 						end
+					elseif d:IsA("MeshPart") then
+						d.Material = Enum.Material.SmoothPlastic
+						if evLvl == 1 then
+							d.Color = Color3.fromRGB(255, 212, 85)
+						elseif evLvl >= 2 then
+							d.Color = Color3.fromRGB(245, 140, 255)
+						else
+							d.Color = Color3.fromRGB(255, 255, 255)
+						end
 					end
 
-					if not firstPart then
+					if d.Name ~= "PivotRoot" and not firstPart then
 						firstPart = d
 					end
 				end
