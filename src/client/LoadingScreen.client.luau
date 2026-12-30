@@ -29,6 +29,7 @@ local gui = Instance.new("ScreenGui")
 gui.Name = "BoingLoadingScreen"
 gui.ResetOnSpawn = false
 gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.None -- cover the notch / safe-area too (no green strips on phones)
 gui.DisplayOrder = 1000
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = playerGui
@@ -36,11 +37,20 @@ gui.Parent = playerGui
 local root = Instance.new("CanvasGroup")
 root.Name = "Root"
 root.Size = UDim2.fromScale(1, 1)
-root.BackgroundColor3 = Color3.fromRGB(18, 14, 46)
+root.BackgroundTransparency = 1
 root.BorderSizePixel = 0
 root.GroupTransparency = 0
 root.Active = true
 root.Parent = gui
+
+-- Gradient lives on its own backdrop frame: a UIGradient on the CanvasGroup itself would tint (darken) all text and bars.
+local backdrop = Instance.new("Frame")
+backdrop.Name = "Backdrop"
+backdrop.Size = UDim2.fromScale(1, 1)
+backdrop.BackgroundColor3 = Color3.new(1, 1, 1)
+backdrop.BorderSizePixel = 0
+backdrop.ZIndex = 0
+backdrop.Parent = root
 
 local bgGrad = Instance.new("UIGradient")
 bgGrad.Rotation = 90
@@ -49,7 +59,7 @@ bgGrad.Color = ColorSequence.new({
 	ColorSequenceKeypoint.new(0.55, Color3.fromRGB(24, 18, 64)),
 	ColorSequenceKeypoint.new(1, Color3.fromRGB(10, 8, 28)),
 })
-bgGrad.Parent = root
+bgGrad.Parent = backdrop
 
 -- Everything lives inside a centered column that scales with the screen height (phone friendly).
 local column = Instance.new("Frame")
@@ -68,7 +78,7 @@ local function updateScale(): ()
 		return
 	end
 	local vp = cam.ViewportSize
-	columnScale.Scale = math.clamp(math.min(vp.X / 600, vp.Y / 380), 0.5, 1.25)
+	columnScale.Scale = math.clamp(math.min(vp.X / 600, vp.Y / 340), 0.45, 1.25)
 end
 updateScale()
 do

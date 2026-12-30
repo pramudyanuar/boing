@@ -4987,13 +4987,49 @@ function BounceUI.Create(): BounceUIHandle
 		local isPhone = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 		local hudScales: { UIScale } = {}
 
+		-- Phones report a small viewport (~370 tall), so scale against a ~600px design height
+		-- and bump tiny text so everything stays readable.
 		local function computeHudScale(): number
 			local cam = Workspace.CurrentCamera
 			local h = if cam then cam.ViewportSize.Y else 720
 			if isPhone then
-				return math.clamp(h / 900, 0.46, 0.78)
+				return math.clamp(h / 600, 0.5, 0.9)
 			end
 			return math.clamp(h / 720, 0.72, 1)
+		end
+
+		local PHONE_HIDDEN: { [string]: boolean } = {
+			AdminToggleBtn = true,
+			FriendBoostPill = true,
+			BedPill = true,
+			ShoePill = true,
+			WingPill = true,
+			InstantStartPrompt = true,
+		}
+
+		local function boostText(inst: Instance): ()
+			if not isPhone then
+				return
+			end
+			if inst:IsA("TextLabel") or inst:IsA("TextButton") then
+				if not inst.TextScaled then
+					local minSize = math.ceil(11 / computeHudScale())
+					if inst.TextSize < minSize then
+						inst.TextSize = minSize
+					end
+				end
+			end
+		end
+
+		local function hideOnPhone(inst: Instance): ()
+			if isPhone and PHONE_HIDDEN[inst.Name] and inst:IsA("GuiObject") then
+				inst.Visible = false
+				inst:GetPropertyChangedSignal("Visible"):Connect(function()
+					if inst.Visible then
+						inst.Visible = false
+					end
+				end)
+			end
 		end
 
 		local function refreshHudScales(): ()
@@ -5015,13 +5051,20 @@ function BounceUI.Create(): BounceUIHandle
 			sc.Scale = computeHudScale()
 			sc.Parent = child
 			table.insert(hudScales, sc)
-			if isPhone and child.Name == "InstantStartPrompt" then
-				child:GetPropertyChangedSignal("Visible"):Connect(function()
-					if child.Visible then
-						child.Visible = false
-					end
+			if isPhone then
+				hideOnPhone(child)
+				for _, d in ipairs(child:GetDescendants()) do
+					hideOnPhone(d)
+					boostText(d)
+				end
+				child.DescendantAdded:Connect(function(d: Instance)
+					hideOnPhone(d)
+					boostText(d)
 				end)
-				child.Visible = false
+				-- keep the music / sfx / shake chips clear of the Roblox jump button
+				if child.Name == "SettingsDock" then
+					child.Position = UDim2.new(1, -210, 1, -12)
+				end
 			end
 		end
 

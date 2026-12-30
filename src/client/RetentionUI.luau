@@ -495,6 +495,31 @@ function RetentionUI.Create(parentGui: ScreenGui, remotesFolder: Folder, cbs: Re
 	addCorner(modalPanel, 28)
 	addStroke(modalPanel, Color3.fromRGB(30, 27, 58), 4.5, 0)
 
+	-- Phone-friendly: shrink the big modal so it always fits the screen (never cut off top/bottom)
+	;(function()
+		local ws = game:GetService("Workspace")
+		local sc = Instance.new("UIScale")
+		sc.Parent = modalPanel
+		local function upd(): ()
+			local cam = ws.CurrentCamera
+			if not cam then
+				return
+			end
+			local vp = cam.ViewportSize
+			sc.Scale = math.clamp(math.min(vp.X / 780, vp.Y / 620), 0.38, 1)
+		end
+		upd()
+		local function bind(): ()
+			local cam = ws.CurrentCamera
+			if cam then
+				cam:GetPropertyChangedSignal("ViewportSize"):Connect(upd)
+				upd()
+			end
+		end
+		ws:GetPropertyChangedSignal("CurrentCamera"):Connect(bind)
+		bind()
+	end)()
+
 	local modalHeader = Instance.new("Frame")
 	modalHeader.Size = UDim2.new(1, 0, 0, 64)
 	modalHeader.BackgroundColor3 = Color3.fromRGB(68, 152, 255)
